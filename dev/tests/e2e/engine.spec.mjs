@@ -105,10 +105,10 @@ function createMediaControllerStorySource() {
     'engine.gameSandbox = strict',
     '',
     '[bg]',
-    'videoFallback file=assets/__e2e__/missing-bg.mp4 fallback=assets/backgrounds/bg-campus-hall.jpg volume=0.4',
+    'videoFallback file=assets/__e2e__/missing-bg.mp4 fallback=assets/backgrounds/bg-campus-hall.webp volume=0.4',
     '',
     '[video]',
-    'storyFallback file=assets/__e2e__/missing-story.mp4 poster=assets/backgrounds/bg-library-evening.jpg volume=0.5',
+    'storyFallback file=assets/__e2e__/missing-story.mp4 poster=assets/backgrounds/bg-library-evening.webp volume=0.5',
     '',
     '[scene]',
     'scene intro',
@@ -137,8 +137,8 @@ function createVisualTransitionStorySource() {
     'engine.gameSandbox = strict',
     '',
     '[bg]',
-    'hall file=assets/backgrounds/bg-campus-hall.jpg',
-    'cafe file=assets/backgrounds/bg-library-evening.jpg',
+    'hall file=assets/backgrounds/bg-campus-hall.webp',
+    'cafe file=assets/backgrounds/bg-library-evening.webp',
     '',
     '[scene]',
     'scene intro',
@@ -234,7 +234,7 @@ function createPhotoViewerStorySource(assetPath) {
     '[scene]',
     'scene intro',
     'bg sphere',
-    'bg360marks sphere (route, 0.56, 0.5, walk, ) (exit, 0.5, 0.5, walk, next) (gallery, 0.5, 0.45, photo, assets/backgrounds/bg-campus-hall.jpg|assets/backgrounds/bg-library-evening.jpg)',
+    'bg360marks sphere (route, 0.56, 0.5, walk, ) (exit, 0.5, 0.5, walk, next) (gallery, 0.5, 0.45, photo, assets/backgrounds/bg-campus-hall.webp|assets/backgrounds/bg-library-evening.webp)',
     'walk360 sphere text="Откройте фото E2E" button="Закрыть обзор"',
     '',
     'scene next',
@@ -1150,7 +1150,7 @@ test('медиаконтроллеры сохраняют fallback и пропу
 
   await expect(page.locator('#textBox')).toHaveText('Фон после fallback');
   await expect(page.locator('#bgLayer')).toBeVisible();
-  await expect(page.locator('#bgLayer')).toHaveAttribute('src', /bg-campus-hall\.jpg$/);
+  await expect(page.locator('#bgLayer')).toHaveAttribute('src', /bg-campus-hall\.webp$/);
 
   await page.locator('#btnMute').click();
   await expect(page.locator('#btnMute .btn-icon')).toHaveText('🔊');
@@ -1158,7 +1158,7 @@ test('медиаконтроллеры сохраняют fallback и пропу
   await page.locator('#dialog').click();
   await expect(page.locator('#storyVideoOverlay')).toBeVisible();
   await expect(page.locator('#storyVideoPoster')).toBeVisible();
-  await expect(page.locator('#storyVideoPoster')).toHaveAttribute('src', /bg-library-evening\.jpg$/);
+  await expect(page.locator('#storyVideoPoster')).toHaveAttribute('src', /bg-library-evening\.webp$/);
   await page.waitForTimeout(500);
   await page.locator('#storyVideoOverlay').click({ position: { x: 20, y: 20 } });
   await expect(page.locator('#textBox')).toHaveText('После сюжетного видео');
@@ -1187,14 +1187,14 @@ test('visual transition controller завершает crossfade и очищае�
   const crossfadeLayer = page.locator('#novelWindow > img.visual-bg-crossfade');
   await expect(crossfadeLayer).toHaveClass(/is-visible/);
   await expect(page.locator('#textBox')).toHaveText('Второй фон перехода');
-  await expect(page.locator('#bgLayer')).toHaveAttribute('src', /bg-library-evening\.jpg$/);
+  await expect(page.locator('#bgLayer')).toHaveAttribute('src', /bg-library-evening\.webp$/);
   await expect(crossfadeLayer).toHaveClass(/hidden/);
 
   await advanceDialog(page);
   await expect(crossfadeLayer).toHaveClass(/is-visible/);
   await page.locator('#btnRestart').click({ force: true });
   await expect(page.locator('#textBox')).toHaveText('Первый фон перехода');
-  await expect(page.locator('#bgLayer')).toHaveAttribute('src', /bg-campus-hall\.jpg$/);
+  await expect(page.locator('#bgLayer')).toHaveAttribute('src', /bg-campus-hall\.webp$/);
   await expect(crossfadeLayer).toHaveClass(/hidden/);
 
   const runtimeState = await page.evaluate(function readVisualTransitionRuntimeState() {
@@ -1325,11 +1325,11 @@ test('контроллеры 360-меток открывают фото и вы�
   });
   await photoMark.click();
   await expect(page.locator('#bg360PhotoViewer')).toBeVisible();
-  await expect(page.locator('#bg360PhotoImg')).toHaveAttribute('src', /bg-campus-hall\.jpg$/);
+  await expect(page.locator('#bg360PhotoImg')).toHaveAttribute('src', /bg-campus-hall\.webp$/);
   await expect(page.locator('[data-bg360-photo-close]')).toBeFocused();
 
   await page.locator('[data-bg360-photo-next]').click();
-  await expect(page.locator('#bg360PhotoImg')).toHaveAttribute('src', /bg-library-evening\.jpg$/);
+  await expect(page.locator('#bg360PhotoImg')).toHaveAttribute('src', /bg-library-evening\.webp$/);
   await page.keyboard.press('Escape');
   await expect(page.locator('#bg360PhotoViewer')).toBeHidden();
   await expect(photoMark).toBeVisible();

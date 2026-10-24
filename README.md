@@ -20,7 +20,7 @@
 [Первые шаги](FIRST-STEPS.md)
 
 <p align="center">
-  <img src="docs/demo/images/anna-first-screen.jpg" width="360" alt="Вертикальный интерфейс Visual Novel Vertical Engine с персонажем и диалогом">
+  <img src="docs/demo/images/anna-first-screen.webp" width="360" alt="Вертикальный интерфейс Visual Novel Vertical Engine с персонажем и диалогом">
 </p>
 
 ## Что это за проект
@@ -203,13 +203,13 @@ index.html?scene=scIntro01
 <summary><strong>Показать галерею интерфейса</strong></summary>
 
 <p align="center">
-  <img src="docs/demo/images/igor-second-screen.jpg" width="260" alt="Персонаж Игорь во второй сцене демонстрационной истории">
-  <img src="docs/demo/images/menu.jpg" width="260" alt="Меню выбора действия в вертикальной интерактивной истории">
+  <img src="docs/demo/images/igor-second-screen.webp" width="260" alt="Персонаж Игорь во второй сцене демонстрационной истории">
+  <img src="docs/demo/images/menu.webp" width="260" alt="Меню выбора действия в вертикальной интерактивной истории">
 </p>
 
 <p align="center">
-  <img src="docs/demo/images/bg-cafe.jpg" width="260" alt="Сцена кафе с фоном и диалоговым интерфейсом">
-  <img src="docs/demo/images/wide-first-screen.jpg" width="520" alt="Интерфейс истории на широком экране с центральной портретной областью">
+  <img src="docs/demo/images/bg-cafe.webp" width="260" alt="Сцена кафе с фоном и диалоговым интерфейсом">
+  <img src="docs/demo/images/wide-first-screen.webp" width="520" alt="Интерфейс истории на широком экране с центральной портретной областью">
 </p>
 
 </details>
@@ -424,7 +424,7 @@ Mermaid в строгом режиме; пользовательские под�
 <summary><strong>Показать дополнительные средства анализа</strong></summary>
 
 <p align="center">
-  <img src="docs/stat/stat-check.jpg" width="300" alt="Результат локальной проверки сценария на ошибки">
+  <img src="docs/stat/stat-check.webp" width="300" alt="Результат локальной проверки сценария на ошибки">
   <img src="docs/stat/stat-games.webp" width="560" alt="Список мини-игр в диагностическом разделе движка">
 </p>
 

@@ -20,7 +20,7 @@
 [First steps](FIRST-STEPS-EN.md)
 
 <p align="center">
-  <img src="docs/demo/images/anna-first-screen.jpg" width="360" alt="Vertical Visual Novel Vertical Engine interface with a character and dialogue">
+  <img src="docs/demo/images/anna-first-screen.webp" width="360" alt="Vertical Visual Novel Vertical Engine interface with a character and dialogue">
 </p>
 
 This is a shortened English overview. The [Russian README](README.md) is the

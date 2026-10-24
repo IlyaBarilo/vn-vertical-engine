@@ -27,15 +27,15 @@ aboutText = "Учебный проект «Пример»[br][br]Сценари�
 [bg]
 # Формат описания для фона:
 # имя-фона = путь_и_название_файла
-bgCampusHall file=assets/backgrounds/bg-campus-hall.jpg scale=1 focusy=0.5
-bgLibraryEvening file=assets/backgrounds/bg-library-evening.jpg
+bgCampusHall file=assets/backgrounds/bg-campus-hall.webp scale=1 focusy=0.5
+bgLibraryEvening file=assets/backgrounds/bg-library-evening.webp
 bgLibraryEveningWide file=assets/backgrounds/bg-library-evening-wide.webp scroll
 bgBranchCafeVideoWide file=assets/backgrounds/bg-campus-cafe-wide.mp4 volume=0.0 scroll focusx=0.4748
 bgBranchCafe2Wide file=assets/backgrounds/bg-campus-cafe2-wide.webp scroll focusx=0.4684
 bgBranchCafe3Wide file=assets/backgrounds/bg-campus-cafe3-wide.webp scroll focusx=0.4801
 bgBranchLab file=assets/backgrounds/bg-it-lab.webp
 bgBranchLabVideo file=assets/backgrounds/bg-it-lab.mp4 fallbackimage=assets/backgrounds/bg-it-lab.webp volume=0.0
-bgBranchYard file=assets/backgrounds/bg-uni-yard-night.jpg
+bgBranchYard file=assets/backgrounds/bg-uni-yard-night.webp
 bgBranchYardWide file=assets/backgrounds/bg-uni-yard-night-wide.webp scroll focusx=0.4207
 
 bg360_B101 file=assets/360/B101/b101-360.css scale=1 focusx=0.5 focusy=0.5 360 focusx=0.2503 focusy=0.4344 focusz=0
@@ -53,24 +53,24 @@ bg360_80ssynthwaveretrofuturism file=assets/360/B101/80s-synthwave-retro-futuris
 # - image - изображение персонажа
 # - name - имя персонажа
 # - color - цвет подсветки имени персонажа
-anna file=assets/characters/ch-anna-calm.png name="Анна" color=#0F0 # По умолчанию emotion=calm
-anna emotion=calm file=assets/characters/ch-anna-calm.png
-anna emotion=welcome file=assets/characters/ch-anna-welcome.png
-anna emotion=explain file=assets/characters/ch-anna-explain.png
-anna emotion=thinking file=assets/characters/ch-anna-thinking.png
-anna emotion=laugh file=assets/characters/ch-anna-laugh.png
-anna emotion=support file=assets/characters/ch-anna-support.png
-anna emotion=excited file=assets/characters/ch-anna-excited.png
-igor file=assets/characters/ch-igor-calm.png name="Игорь" color=#F00
-igor emotion=welcome file=assets/characters/ch-igor-welcome.png
-igor emotion=explain file=assets/characters/ch-igor-explain.png
-igor emotion=thinking file=assets/characters/ch-igor-thinking.png
-igor emotion=laugh file=assets/characters/ch-igor-laugh.png
-igor emotion=support file=assets/characters/ch-igor-support.png
-igor emotion=excited file=assets/characters/ch-igor-excited.png
-igor emotion=calm file=assets/characters/ch-igor-calm.png
-igor emotion=neutral file=assets/characters/ch-igor-neutral.png
-igor emotion=smile file=assets/characters/ch-igor-smile.png
+anna file=assets/characters/ch-anna-calm.webp name="Анна" color=#0F0 # По умолчанию emotion=calm
+anna emotion=calm file=assets/characters/ch-anna-calm.webp
+anna emotion=welcome file=assets/characters/ch-anna-welcome.webp
+anna emotion=explain file=assets/characters/ch-anna-explain.webp
+anna emotion=thinking file=assets/characters/ch-anna-thinking.webp
+anna emotion=laugh file=assets/characters/ch-anna-laugh.webp
+anna emotion=support file=assets/characters/ch-anna-support.webp
+anna emotion=excited file=assets/characters/ch-anna-excited.webp
+igor file=assets/characters/ch-igor-calm.webp name="Игорь" color=#F00
+igor emotion=welcome file=assets/characters/ch-igor-welcome.webp
+igor emotion=explain file=assets/characters/ch-igor-explain.webp
+igor emotion=thinking file=assets/characters/ch-igor-thinking.webp
+igor emotion=laugh file=assets/characters/ch-igor-laugh.webp
+igor emotion=support file=assets/characters/ch-igor-support.webp
+igor emotion=excited file=assets/characters/ch-igor-excited.webp
+igor emotion=calm file=assets/characters/ch-igor-calm.webp
+igor emotion=neutral file=assets/characters/ch-igor-neutral.webp
+igor emotion=smile file=assets/characters/ch-igor-smile.webp
 
 [video]
 videoLab file=assets/backgrounds/bg-it-lab.mp4 poster=assets/backgrounds/bg-it-lab.webp volume=0.0
@@ -84,12 +84,12 @@ bgmDay file=assets/audio/bgm-campus-day.mp3 volume=0.7
 
 [game]
 # Все встроенные игры используют протокол v2 и наследуют strict из [meta].
-gmCoffeeRush file=assets/games/coffee-rush.html title="Удержи кофейный поток" description="Лови заказы на кофе и не нажимай на мусор. Чем выше сложность, тем быстрее поток и больше лишних объектов." cover=assets/games/coffee-rush.jpg
-gmSpaceDebris file=assets/games/space-debris.html title="Космические обломки" description="Управляйте спутником с помощью кругового контроллера, чтобы пролететь через облако космических обломков." cover=assets/games/space-debris.jpg
-gmScreenBenchmark file=assets/games/interactive-screen-benchmark.html title="Калибровка Системы" description="Проверьте отклик, multitouch, FPS и точность управления." cover=assets/games/interactive-screen-benchmark.jpg
-gmCircuitRouting file=assets/games/snake-iso-game.html title="Маршрутизация контура" description="Проведи сигнал по плате через активные узлы. Чем выше сложность, тем быстрее поток и плотнее схема." cover=assets/games/snake-iso-game.jpg
-gmMemoryProtocol file=assets/games/memory-game.html title="Лабораторный протокол: Импульс" description="Повтори последовательность световых импульсов. В нагруженном режиме сигналы идут быстрее, а серия становится длиннее." cover=assets/games/memory-game.jpg
-gmWordSearchAlgo file=assets/games/word-search-game.html title="Поиск слов" description="Найди все слова на поле." cover=assets/games/word-search-game-algo.jpg
+gmCoffeeRush file=assets/games/coffee-rush.html title="Удержи кофейный поток" description="Лови заказы на кофе и не нажимай на мусор. Чем выше сложность, тем быстрее поток и больше лишних объектов." cover=assets/games/coffee-rush.webp
+gmSpaceDebris file=assets/games/space-debris.html title="Космические обломки" description="Управляйте спутником с помощью кругового контроллера, чтобы пролететь через облако космических обломков." cover=assets/games/space-debris.webp
+gmScreenBenchmark file=assets/games/interactive-screen-benchmark.html title="Калибровка Системы" description="Проверьте отклик, multitouch, FPS и точность управления." cover=assets/games/interactive-screen-benchmark.webp
+gmCircuitRouting file=assets/games/snake-iso-game.html title="Маршрутизация контура" description="Проведи сигнал по плате через активные узлы. Чем выше сложность, тем быстрее поток и плотнее схема." cover=assets/games/snake-iso-game.webp
+gmMemoryProtocol file=assets/games/memory-game.html title="Лабораторный протокол: Импульс" description="Повтори последовательность световых импульсов. В нагруженном режиме сигналы идут быстрее, а серия становится длиннее." cover=assets/games/memory-game.webp
+gmWordSearchAlgo file=assets/games/word-search-game.html title="Поиск слов" description="Найди все слова на поле." cover=assets/games/word-search-game-algo.webp
 
 [var]
 x = 10 # объявление переменных
