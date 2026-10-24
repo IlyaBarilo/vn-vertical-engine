@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { stat } from 'node:fs/promises';
+import path from 'node:path';
 import test from 'node:test';
 
 import {
+  getRepositoryRoot,
   loadStoryFixture,
   loadStoryTextFromScript,
   runStoryLoader
@@ -79,4 +82,91 @@ test('story-example.js проходит полный разбор', async functi
   assert.equal(result.story.meta.title, 'Вуз: демо-новелла с выбором');
   assert.equal(result.story.meta.engine.gameSandbox, 'strict');
   assert.ok(result.story.scenes.length > 0);
+});
+
+// Обходит все уровни меню и условий, чтобы вложенные ссылки демо проверялись наравне с основными.
+function* walkExampleActions(actions) {
+  for (const action of actions || []) {
+    yield action;
+    for (const choice of action.choices || []) yield* walkExampleActions(choice.actions);
+    for (const branch of action.branches || []) yield* walkExampleActions(branch.actions);
+    yield* walkExampleActions(action.elseActions);
+  }
+}
+
+// Собирает все объявленные файлы, включая неиспользуемые ресурсы, запасные изображения и обложки.
+function collectExampleResourcePaths(story) {
+  const paths = new Set();
+  for (const group of ['backgrounds', 'audio', 'videos', 'games']) {
+    for (const asset of Object.values(story.assets[group] || {})) {
+      if (typeof asset === 'string') {
+        paths.add(asset);
+      } else {
+        for (const field of ['file', 'fallback', 'poster', 'cover']) {
+          if (asset[field]) paths.add(asset[field]);
+        }
+      }
+    }
+  }
+  for (const character of Object.values(story.assets.characters || {})) {
+    for (const image of Object.values(character.images || {})) paths.add(image);
+  }
+  for (const scene of story.scenes) {
+    for (const action of walkExampleActions(scene.actions)) {
+      const background = story.assets.backgrounds[action.bgId];
+      const file = typeof background === 'string' ? background : background?.file;
+      // Явный mobile требует своего файла; необязательные оптимизированные варианты здесь не проверяются.
+      if (action.type === 'bg' && action.quality === 'mobile' && /-360\.css$/.test(file || '')) {
+        paths.add(file.replace(/-360\.css$/, '-360-mobile.css'));
+      }
+    }
+  }
+  return paths;
+}
+
+// Не позволяет отсутствующему файлу персонажа или другого объявленного ресурса попасть в поставляемое демо.
+test('story-example.js ссылается на существующие файлы ресурсов', async function() {
+  const storyText = await loadStoryTextFromScript('story-example.js');
+  const { story, errors } = await runStoryLoader(storyText, { sourceName: 'story-example.js' });
+  assert.deepEqual(errors, []);
+  assert.ok(story);
+
+  for (const resourcePath of collectExampleResourcePaths(story)) {
+    const metadata = await stat(path.join(getRepositoryRoot(), resourcePath));
+    assert.ok(metadata.isFile(), 'Ресурс демо должен быть файлом: ' + resourcePath);
+  }
+});
+
+// Проверяет регистр ссылок на ресурсы и эмоции во всех ветках, не полагаясь на запасное поведение runtime.
+test('story-example.js использует объявленные ресурсы во вложенных действиях', async function() {
+  const storyText = await loadStoryTextFromScript('story-example.js');
+  const { story, errors } = await runStoryLoader(storyText, { sourceName: 'story-example.js' });
+  assert.deepEqual(errors, []);
+  assert.ok(story);
+
+  const fields = {
+    bgId: 'backgrounds',
+    charId: 'characters',
+    charVar: 'characters',
+    gameId: 'games',
+    videoId: 'videos'
+  };
+  const aliasGroups = { bg: 'backgrounds', ch: 'characters', audio: 'audio' };
+  for (const scene of story.scenes) {
+    for (const action of walkExampleActions(scene.actions)) {
+      const context = scene.id + ' / ' + action.type;
+      for (const [field, group] of Object.entries(fields)) {
+        const id = action[field];
+        if (id) assert.ok(Object.hasOwn(story.assets[group], id), context + ': неизвестный ' + group + ' ' + id);
+      }
+      if (typeof action.src === 'string' && action.src.startsWith('@')) {
+        const alias = action.src.match(/^@([^.]+)\.(.+)$/);
+        assert.ok(alias && aliasGroups[alias[1]], context + ': неизвестный тип ссылки ' + action.src);
+        assert.ok(Object.hasOwn(story.assets[aliasGroups[alias[1]]], alias[2]), context + ': неизвестный ресурс ' + action.src);
+      }
+      if (action.type === 'char' && action.charId && action.emotion) {
+        assert.ok(Object.hasOwn(story.assets.characters[action.charId].images, action.emotion), context + ': неизвестная эмоция ' + action.emotion);
+      }
+    }
+  }
 });

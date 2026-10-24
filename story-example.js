@@ -29,20 +29,14 @@ aboutText = "Учебный проект «Пример»[br][br]Сценари�
 # имя-фона = путь_и_название_файла
 bgCampusHall file=assets/backgrounds/bg-campus-hall.jpg scale=1 focusy=0.5
 bgLibraryEvening file=assets/backgrounds/bg-library-evening.jpg
-bgLibraryEveningWide file=assets/backgrounds/bg-library-evening-wide.jpg scroll
-bgBranchCafe file=assets/backgrounds/bg-campus-cafe.jpg
-bgBranchCafeWide file=assets/backgrounds/bg-campus-cafe-wide.jpg scroll
+bgLibraryEveningWide file=assets/backgrounds/bg-library-evening-wide.webp scroll
 bgBranchCafeVideoWide file=assets/backgrounds/bg-campus-cafe-wide.mp4 volume=0.0 scroll focusx=0.4748
-bgBranchCafe2 file=assets/backgrounds/bg-campus-cafe2.jpg
-bgBranchCafe2Wide file=assets/backgrounds/bg-campus-cafe2-wide.jpg scroll focusx=0.4684
-bgBranchCafe3 file=assets/backgrounds/bg-campus-cafe3.jpg
-bgBranchCafe3Wide file=assets/backgrounds/bg-campus-cafe3-wide.jpg scroll focusx=0.4801
-bgBranchLab file=assets/backgrounds/bg-it-lab.jpg
-bgBranchLabWide file=assets/backgrounds/bg-it-lab.jpg scroll
-bgBranchLabVideo file=assets/backgrounds/bg-it-lab.mp4 fallbackimage=assets/backgrounds/bg-it-lab.jpg volume=0.0
+bgBranchCafe2Wide file=assets/backgrounds/bg-campus-cafe2-wide.webp scroll focusx=0.4684
+bgBranchCafe3Wide file=assets/backgrounds/bg-campus-cafe3-wide.webp scroll focusx=0.4801
+bgBranchLab file=assets/backgrounds/bg-it-lab.webp
+bgBranchLabVideo file=assets/backgrounds/bg-it-lab.mp4 fallbackimage=assets/backgrounds/bg-it-lab.webp volume=0.0
 bgBranchYard file=assets/backgrounds/bg-uni-yard-night.jpg
-bgBranchYardWide file=assets/backgrounds/bg-uni-yard-night-wide.jpg scroll focusx=0.4207
-bgBranchYardTest file=assets/backgrounds/bg-uni-yard-night.jpg
+bgBranchYardWide file=assets/backgrounds/bg-uni-yard-night-wide.webp scroll focusx=0.4207
 
 bg360_B101 file=assets/360/B101/b101-360.css scale=1 focusx=0.5 focusy=0.5 360 focusx=0.2503 focusy=0.4344 focusz=0
 bg360_solar file=assets/360/B101/solar-360.css scale=1 focusx=0.5 focusy=0.5 360 quality=normal focusx=0.2503 focusy=0.4344 focusz=0
@@ -78,10 +72,8 @@ igor emotion=calm file=assets/characters/ch-igor-calm.png
 igor emotion=neutral file=assets/characters/ch-igor-neutral.png
 igor emotion=smile file=assets/characters/ch-igor-smile.png
 
-ivan emotion=neutral file=assets/characters/ch-ivan-smile-test.png name="Иван" color=#060
-
 [video]
-videoLab file=assets/backgrounds/bg-it-lab.mp4 poster=assets/backgrounds/bg-it-lab.jpg volume=0.0
+videoLab file=assets/backgrounds/bg-it-lab.mp4 poster=assets/backgrounds/bg-it-lab.webp volume=0.0
 
 [audio] 
 # Формат описания для музыки:
@@ -396,7 +388,7 @@ goto scFinale01
 
 scene scBranchLabBenchmarkBad
 
-bg bgbranchLab
+bg bgBranchLab
 hide all
 
 "Диагностика показала, что системе ещё есть куда расти: часть проверок оказалась нестабильной."
@@ -424,7 +416,7 @@ hide all
 bg bgBranchYard
 
 show anna excited
-anna: "Знаешь, вечер — лучшее время для воображения. Давай представим, что мы проводим маленький спутник сквозь поток космическких обломков."
+anna: "Знаешь, вечер — лучшее время для воображения. Давай представим, что мы проводим маленький спутник сквозь поток космических обломков."
 
 show igor smile
 igor: "То есть вместо обычной прогулки — ночной челлендж?"
@@ -486,7 +478,7 @@ scene scFinale01
 bg bgLibraryEvening
 hide all
 
-"Демо завершено. Это пример ветвления: три пути сошлись в одну финальную сцену."
+"Демо завершено. Это пример ветвления: все маршруты сошлись в одну финальную сцену."
 
 # Вариант меню: без нумерации, компактный
 menu numbered=false compact
@@ -700,7 +692,7 @@ walk360 bg360_B101 text="Качество понизили для скорост
 bg bg360_B101 360
 
 show anna welcome
-anna: "Можно  переоформить панорамы в раличных стилях."
+anna: "Можно переоформить панорамы в различных стилях."
 
 goto sc360multi101
 
