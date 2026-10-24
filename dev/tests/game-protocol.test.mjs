@@ -12,8 +12,6 @@ const BUNDLED_GAME_FILES = [
   'interactive-screen-benchmark.html',
   'snake-iso-game.html',
   'memory-game.html',
-  'compute-space.html',
-  'board-under-voltage.html',
   'word-search-game.html'
 ];
 

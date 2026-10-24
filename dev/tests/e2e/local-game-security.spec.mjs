@@ -1,23 +1,34 @@
 import { expect, test } from '@playwright/test';
-import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { clickFrameButton } from './helpers/frame-input.mjs';
+import { loadStoryTextFromScript, runStoryLoader } from '../helpers/run-story-loader.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const fixtureParent = path.join(repositoryRoot, 'dev/.playwright/local-games');
-const gameFiles = (await readdir(path.join(repositoryRoot, 'assets/games'))).filter(function isHtml(name) { return name.endsWith('.html'); }).sort();
+// Реестр демо исключает локальные заготовки, которые автор сохраняет вне публикуемого комплекта.
+const parsedDemo = await runStoryLoader(await loadStoryTextFromScript('story-example.js'));
+if (!parsedDemo.story || parsedDemo.errors.length) throw new Error('Не удалось прочитать реестр игр демо.');
+// Преобразует проверенные пути реестра в имена файлов для изолированной копии тестового проекта.
+const gameFiles = Object.values(parsedDemo.story.assets.games).map(function getGameFile(game) {
+  return path.basename(game.file);
+}).sort();
 let fixtureRoot;
 
 // Сохраняет реальную файловую изоляцию, которую Playwright иначе ослабляет у установленного Firefox.
 test.use({ launchOptions: { firefoxUserPrefs: { 'security.fileuri.strict_origin_policy': true } } });
 
-// Копирует доверенный runtime и штатные игры; пользовательский сценарий не исполняется в проверке.
+// Копирует доверенный runtime и только игры реестра демо; локальные заготовки и пользовательский сценарий не исполняются.
 test.beforeAll(async function prepareLocalGames() {
   await mkdir(fixtureParent, { recursive: true });
   fixtureRoot = await mkdtemp(path.join(fixtureParent, 'project-'));
-  for (const name of ['index.html', 'engine', 'lib', 'assets/games']) {
+  for (const name of ['index.html', 'engine', 'lib']) {
     await cp(path.join(repositoryRoot, name), path.join(fixtureRoot, name), { recursive: true });
+  }
+  await mkdir(path.join(fixtureRoot, 'assets/games'), { recursive: true });
+  for (const gameFile of gameFiles) {
+    await cp(path.join(repositoryRoot, 'assets/games', gameFile), path.join(fixtureRoot, 'assets/games', gameFile));
   }
   await cp(new URL('./fixtures/game.html', import.meta.url), path.join(fixtureRoot, 'assets/games/probe.html'));
   const story = [

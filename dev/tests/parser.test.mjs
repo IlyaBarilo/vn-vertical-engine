@@ -170,3 +170,37 @@ test('story-example.js использует объявленные ресурс�
     }
   }
 });
+
+// Не позволяет потерять авторский набор слов из-за размещения data в неподдерживаемом поле реестра игр.
+test('story-example.js передаёт данные словесной игры в команду запуска', async function() {
+  const storyText = await loadStoryTextFromScript('story-example.js');
+  const { story, errors } = await runStoryLoader(storyText, { sourceName: 'story-example.js' });
+  assert.deepEqual(errors, []);
+  assert.ok(story);
+
+  let launch = null;
+  for (const scene of story.scenes) {
+    for (const action of walkExampleActions(scene.actions)) {
+      if (action.type === 'game' && action.gameId === 'gmWordSearchAlgo') launch = action;
+    }
+  }
+  assert.ok(launch, 'В демо должен существовать сюжетный запуск поиска слов.');
+  assert.equal(typeof launch.params.data, 'string', 'Авторские данные должны передаваться через gameInit.');
+  assert.match(launch.params.data, /^fmt=wsg-text(?:-b64xor)?;/);
+});
+
+// Сохраняет в поставляемом реестре только игры сюжетных маршрутов; локальные заготовки не должны становиться частью демо.
+test('story-example.js не оставляет игры вне сюжетных маршрутов', async function() {
+  const storyText = await loadStoryTextFromScript('story-example.js');
+  const { story, errors } = await runStoryLoader(storyText, { sourceName: 'story-example.js' });
+  assert.deepEqual(errors, []);
+  assert.ok(story);
+
+  const usedGames = new Set();
+  for (const scene of story.scenes) {
+    for (const action of walkExampleActions(scene.actions)) {
+      if (action.type === 'game') usedGames.add(action.gameId);
+    }
+  }
+  assert.deepEqual(Object.keys(story.assets.games).sort(), Array.from(usedGames).sort());
+});
