@@ -149,10 +149,9 @@ function createFileSmokeStory360Source() {
 /**
  * Запускает системную команду без shell и добавляет её вывод в ошибку при ненулевом коде.
  */
-function runProcess(command, argumentsList, additionalEnvironment = {}) {
+function runProcess(command, argumentsList) {
   return new Promise(function(resolve, reject) {
     const child = spawn(command, argumentsList, {
-      env: { ...process.env, ...additionalEnvironment },
       shell: false,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe']
@@ -181,31 +180,13 @@ function runProcess(command, argumentsList, additionalEnvironment = {}) {
 }
 
 /**
- * Распаковывает ZIP штатным средством ОС, не добавляя отдельную библиотеку архивации в проект.
+ * Распаковывает ZIP штатным средством ОС; tar.exe на Windows не зависит от версии модуля Expand-Archive.
  */
 async function extractZipArchive(archivePath, destinationPath) {
   if (process.platform === 'win32') {
     const windowsRoot = process.env.SystemRoot || 'C:\\Windows';
-    const powershellPath = path.join(
-      windowsRoot,
-      'System32',
-      'WindowsPowerShell',
-      'v1.0',
-      'powershell.exe'
-    );
-    const commandSource = [
-      "$ErrorActionPreference = 'Stop'",
-      'Expand-Archive -LiteralPath $env:VN_RELEASE_SMOKE_ARCHIVE -DestinationPath $env:VN_RELEASE_SMOKE_DESTINATION -Force'
-    ].join('; ');
-    await runProcess(powershellPath, [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      commandSource
-    ], {
-      VN_RELEASE_SMOKE_ARCHIVE: archivePath,
-      VN_RELEASE_SMOKE_DESTINATION: destinationPath
-    });
+    const tarPath = path.join(windowsRoot, 'System32', 'tar.exe');
+    await runProcess(tarPath, ['-xf', archivePath, '-C', destinationPath]);
     return;
   }
 
