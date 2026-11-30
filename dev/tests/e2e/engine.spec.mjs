@@ -2750,6 +2750,79 @@ test('Scene360 Editor показывает упрощённый интерфей
   expect(pageErrors).toEqual([]);
 });
 
+for (const protocol of ['http', 'file']) {
+  // Проверяет предупреждение при вводе и запрет экспорта путей из ещё не открытых панорам.
+  test(`Scene360 Editor проверяет пути всей карты перед скачиванием (${protocol})`, async function({ page }) {
+    const pageErrors = collectPageErrors(page);
+    if (protocol === 'file') {
+      await page.goto(pathToFileURL(path.join(repositoryRoot, 'tools/scene360-editor.html')).href);
+    } else {
+      await openScene360Editor(page);
+    }
+
+    const invalidPath = 'assets/360/01.11/p2-360.css';
+    const correctedPath = 'assets/360/01-11/p2-360.css';
+    const otherInvalidPath = 'assets/360/зал 104/p3-360.css';
+    const otherCorrectedPath = 'assets/360/zal-104/p3-360.css';
+    const map = {
+      version: 1,
+      spaces: {
+        A: { panoramas: { P1: { bgId: 'external' } } },
+        B: { panoramas: { P2: { src: invalidPath } } },
+        C: { panoramas: { P3: { path: otherInvalidPath } } },
+        D: { panoramas: { P4: { bgId: 'anotherExternal' } } }
+      }
+    };
+    await page.locator('#story360Input').setInputFiles({
+      name: 'story360.js',
+      mimeType: 'text/javascript',
+      buffer: Buffer.from(`window.STORY360 = ${JSON.stringify(map)};`)
+    });
+
+    const selection = page.locator('#panoramaSelect');
+    const input = page.locator('#assetPathInput');
+    const warning = page.locator('#assetPathWarning');
+    const status = page.locator('#projectSaveStatus');
+    const downloadButton = page.locator('#downloadStory360JsBtn');
+    await expect(selection).toHaveValue('A.P1');
+    await input.fill(invalidPath);
+    await expect(warning).toContainText('имена каталогов и файлов');
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await input.fill('assets/360/01-11/p1-360.css');
+    await expect(warning).toBeHidden();
+    await expect(input).toHaveAttribute('aria-invalid', 'false');
+
+    const downloads = [];
+    page.on('download', function recordStory360Download(download) { downloads.push(download); });
+    await downloadButton.click();
+    await expect(status).toContainText('Исправьте пути панорам');
+    await expect(status).toContainText(`B.P2 — «${invalidPath}»`);
+    await expect(status).toContainText(`C.P3 — «${otherInvalidPath}»`);
+    await expect(selection).toHaveValue('A.P1');
+
+    await selection.selectOption('B.P2');
+    await expect(warning).toBeVisible();
+    await input.fill(correctedPath);
+    await selection.selectOption('C.P3');
+    await expect(warning).toBeVisible();
+    await input.fill(otherCorrectedPath);
+    await expect(warning).toBeHidden();
+
+    const downloadPromise = page.waitForEvent('download');
+    await downloadButton.click();
+    const download = await downloadPromise;
+    expect(downloads).toHaveLength(1);
+    expect(download.suggestedFilename()).toBe('story360.js');
+    const source = await readFile(await download.path(), 'utf8');
+    expect(source).toContain(correctedPath);
+    expect(source).toContain(otherCorrectedPath);
+    expect(source).toContain('anotherExternal');
+    expect(source).not.toContain(invalidPath);
+    expect(source).not.toContain(otherInvalidPath);
+    expect(pageErrors).toEqual([]);
+  });
+}
+
 // Проверяет сохранение авторской заметки панорамы и её отображение после ID в выпадающем списке.
 test('Scene360 Editor сохраняет и показывает комментарии панорам', async function({ page }) {
   const pageErrors = collectPageErrors(page);

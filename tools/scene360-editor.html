@@ -428,6 +428,8 @@
       color: #9ce1bb;
       font-size: 11px;
       line-height: 1.4;
+      white-space: pre-line;
+      overflow-wrap: anywhere;
     }
 
     .project-save-status.is-dirty {
@@ -726,6 +728,12 @@
       border-color: rgba(92, 116, 160, 0.5);
       line-height: 1.4;
       overflow-wrap: anywhere;
+    }
+
+    .asset-path-warning {
+      color: #ffd7d7;
+      background: rgba(200, 70, 70, 0.15);
+      border-color: rgba(220, 90, 90, 0.45);
     }
 
     details.advanced-section {
@@ -1046,7 +1054,8 @@
 
       <div class="row">
         <label for="assetPathInput">Путь CSS-пакета для story360</label>
-        <input id="assetPathInput" type="text" value="" placeholder="assets/360/korpusnight/174-360.css" />
+        <input id="assetPathInput" type="text" value="" placeholder="assets/360/korpusnight/174-360.css" aria-describedby="assetPathWarning" />
+        <div class="status asset-status asset-path-warning" id="assetPathWarning" role="status" hidden></div>
         <div class="status asset-status" id="assetStatusBox">CSS-пакет панорамы ещё не загружен.</div>
       </div>
 
@@ -1305,6 +1314,7 @@
     </div>
   </div>
 
+  <script src="../engine/resource-path-policy.js"></script>
   <script src="../lib/three.min.js"></script>
   <script>
     "use strict";
@@ -1325,6 +1335,7 @@
     var panoramaCommentInput = document.getElementById("panoramaCommentInput");
     var bgIdInput = document.getElementById("bgIdInput");
     var assetPathInput = document.getElementById("assetPathInput");
+    var assetPathWarning = document.getElementById("assetPathWarning");
     var loadAssetPathBtn = document.getElementById("loadAssetPathBtn");
     var assetStatusBox = document.getElementById("assetStatusBox");
     var panoramaAutosaveStatus = document.getElementById("panoramaAutosaveStatus");
@@ -1715,6 +1726,27 @@
     }
 
     /**
+     * Проверяет заданный путь по правилам движка. Если путь отсутствует, панорама может ссылаться на фон по bgId.
+     */
+    function getStory360PanoramaPathError(path) {
+      if (!path) return "";
+      var policy = window.VNResourcePathPolicy;
+      if (!policy || typeof policy.validate !== "function") return "Правила проверки путей движка недоступны.";
+      var result = policy.validate(path, "panorama");
+      return result.ok ? "" : result.message;
+    }
+
+    /**
+     * Обновляет предупреждение отдельно от статуса превью, чтобы ответ загрузчика его не затёр.
+     */
+    function updateAssetPathWarning() {
+      var error = getStory360PanoramaPathError(assetPathInput.value);
+      assetPathWarning.hidden = !error;
+      assetPathWarning.textContent = error ? "Движок отклонит путь: " + error : "";
+      assetPathInput.setAttribute("aria-invalid", error ? "true" : "false");
+    }
+
+    /**
      * Обновляет короткую подсказку автосохранения текущей панорамы и выделяет ошибки переименования.
      */
     function setPanoramaAutosaveStatus(text, isError) {
@@ -2054,22 +2086,22 @@
     }
 
     /**
-     * Возвращает путь панорамы из story360; пустые строки считаются отсутствующим путём.
+     * Возвращает путь панорамы из story360 без обрезки пробелов, чтобы проверка видела исходную строку.
      */
     function getPanoramaAssetPath(panorama) {
       if (!panorama || typeof panorama !== "object") return "";
-      return String(panorama.file || panorama.src || panorama.path || "").trim();
+      return String(panorama.file || panorama.src || panorama.path || "");
     }
 
     /**
-     * Строит шаблон только из CSS-пути вида assets/.../174-360.css, чтобы редактор не создавал неподдерживаемые растровые или JS-пути для соседних панорам.
+     * Строит шаблон из допустимого CSS-пути, чтобы ошибка в одном имени не распространилась на соседние панорамы.
      */
     function buildPanoramaAssetTemplate(path) {
-      var value = String(path || "").trim().replace(/\\/g, "/");
-      var slash = value.lastIndexOf("/");
-      var dir = slash >= 0 ? value.slice(0, slash + 1) : "";
-      var fileName = slash >= 0 ? value.slice(slash + 1) : value;
-      var match = fileName.match(/^(.*?)(\d+)(-360(?:-[a-z0-9_-]+)?\.css)(?:\?.*)?$/i);
+      if (!path || getStory360PanoramaPathError(path)) return null;
+      var slash = path.lastIndexOf("/");
+      var dir = path.slice(0, slash + 1);
+      var fileName = path.slice(slash + 1);
+      var match = fileName.match(/^(.*?)(\d+)(-360(?:-[a-z0-9_-]+)?\.css)$/i);
       if (!match) return null;
       return {
         dir: dir,
@@ -2298,6 +2330,7 @@
         panoramaCommentInput.value = "";
         setCurrentEditingPanoramaRef("main360", "start");
         assetPathInput.value = "";
+        updateAssetPathWarning();
         setAssetStatus("CSS-пакет панорамы ещё не загружен.", false);
         refreshGeneratedBgId();
         focusXInput.value = fixedFocus.x.toFixed(4);
@@ -2574,11 +2607,11 @@
     }
 
     /**
-     * Собирает описание текущей панорамы из полей формы, ракурсов и списка меток.
+     * Собирает описание текущей панорамы, сохраняя исходный путь для проверки перед экспортом.
      */
     function collectCurrentPanorama() {
       var generatedBgId = refreshGeneratedBgId();
-      var assetPath = String(assetPathInput.value || "").trim();
+      var assetPath = assetPathInput.value;
       var marks = points.map(function (p) {
         var mark = {
           id: String(p.id || ""),
@@ -2837,6 +2870,7 @@
       setPanoramaAutosaveStatus("Изменения панорамы сразу применяются к открытой рабочей копии.", false);
       assetPathInput.value = getPanoramaAssetPath(panorama) || inferPanoramaAssetPath(targetSpaceId, targetPanoramaId);
       if (assetPathInput.value && !getPanoramaAssetPath(panorama)) panorama.file = assetPathInput.value;
+      updateAssetPathWarning();
       refreshGeneratedBgId();
 
       editorEntryFocusWorld = {};
@@ -6746,24 +6780,31 @@
     }
 
     /**
-     * Формирует текст объекта STORY360 для вставки в story360.js после сохранения активной панорамы.
+     * Собирает ошибки путей всей карты, включая панорамы, которые после импорта ещё не открывали.
      */
-    function buildStory360DataText() {
-      saveCurrentPanoramaToData();
-      story360Data = normalizeStory360Data(story360Data);
-      return JSON.stringify(story360Data, null, 2).replace(/\n/g, "\r\n");
+    function collectStory360PanoramaPathErrors(data) {
+      var errors = [];
+      Object.keys(data.spaces).forEach(function (spaceId) {
+        var panoramas = data.spaces[spaceId].panoramas;
+        Object.keys(panoramas).forEach(function (panoramaId) {
+          var path = getPanoramaAssetPath(panoramas[panoramaId]);
+          var error = getStory360PanoramaPathError(path);
+          if (error) errors.push(spaceId + "." + panoramaId + " — «" + path + "»: " + error);
+        });
+      });
+      return errors;
     }
 
     /**
-     * Формирует story360.js, который движок подключает как обычный офлайн-скрипт.
+     * Формирует story360.js из проверенной карты для автономного подключения движком.
      */
-    function buildStory360JsText() {
-      var dataText = buildStory360DataText();
+    function buildStory360JsText(data) {
+      var dataText = JSON.stringify(data, null, 2).replace(/\n/g, "\r\n  ");
       return [
         "(function() {",
         "  'use strict';",
         "  // Этот файл создан редактором 360-пространства и читается командой goto360.",
-        "  window.STORY360 = " + dataText.replace(/\r?\n/g, "\r\n  ") + ";",
+        "  window.STORY360 = " + dataText + ";",
         "})();",
         ""
       ].join("\r\n");
@@ -6783,10 +6824,17 @@
     }
 
     /**
-     * Отдаёт JS-файл из рабочей копии, не меняя сохранённую в браузере точку возврата.
+     * Проверяет рабочую копию перед скачиванием, сохраняя её доступной для исправления путей.
      */
     function downloadStory360Js() {
-      downloadTextFile("story360.js", buildStory360JsText(), "application/javascript;charset=utf-8");
+      saveCurrentPanoramaToData();
+      story360Data = normalizeStory360Data(story360Data);
+      var errors = collectStory360PanoramaPathErrors(story360Data);
+      if (errors.length) {
+        setProjectSaveStatus("Исправьте пути панорам перед скачиванием story360.js.\n" + errors.join("\n"), "error");
+        return;
+      }
+      downloadTextFile("story360.js", buildStory360JsText(story360Data), "application/javascript;charset=utf-8");
       if (editorHasUnsavedChanges) {
         setProjectSaveStatus("Файл скачан. В браузере остаётся предыдущая сохранённая версия.", "dirty");
       } else {
@@ -7219,6 +7267,7 @@
 
       assetPathInput.addEventListener("input", function () {
         refreshGeneratedBgId();
+        updateAssetPathWarning();
         setAssetStatus("Путь изменён. Нажмите «Загрузить превью по пути».", false);
         updateExport();
       });
