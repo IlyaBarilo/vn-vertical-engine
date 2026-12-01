@@ -2764,6 +2764,11 @@ for (const protocol of ['http', 'file']) {
     const correctedPath = 'assets/360/01-11/p2-360.css';
     const otherInvalidPath = 'assets/360/зал 104/p3-360.css';
     const otherCorrectedPath = 'assets/360/zal-104/p3-360.css';
+    if (protocol === 'http') {
+      await page.route(/\/assets\/360\/(01-11|zal-104)\/p[123]-360\.css$/, async function serveValidExportResource(route) {
+        await route.fulfill({ status: 200, contentType: 'text/css', body: '' });
+      });
+    }
     const map = {
       version: 1,
       spaces: {
@@ -2819,6 +2824,115 @@ for (const protocol of ['http', 'file']) {
     expect(source).toContain('anotherExternal');
     expect(source).not.toContain(invalidPath);
     expect(source).not.toContain(otherInvalidPath);
+    await expect(status).toContainText('Файл скачан');
+    if (protocol === 'file') await expect(status).toContainText('Проверка наличия файлов доступна при открытии редактора через HTTP(S)');
+    expect(pageErrors).toEqual([]);
+  });
+
+  // Проверяет системный выбор файлов и HEAD-проверку ресурсов перед скачиванием по HTTP.
+  test(`Scene360 Editor выбирает файлы системным диалогом и экспортирует карту (${protocol})`, async function({ page }) {
+    const pageErrors = collectPageErrors(page);
+    if (protocol === 'file') {
+      await page.goto(pathToFileURL(path.join(repositoryRoot, 'tools/scene360-editor.html')).href);
+    } else {
+      await openScene360Editor(page);
+    }
+
+    const panoramaPath = 'assets/360/lobby/p1-360.css';
+    const photoPath = 'assets/photos/lobby.webp';
+    const missingPanorama = 'assets/360/hall/p2-360.css';
+    const missingPoster = 'assets/photos/poster.webp';
+    const missingPhoto = 'assets/photos/gallery.webp';
+    const unavailable = new Set([missingPanorama, missingPoster, missingPhoto]);
+    const headRequests = [];
+    if (protocol === 'http') {
+      await page.route(`${e2eServerOrigin}/assets/**`, async function serveExportResource(route) {
+        const request = route.request();
+        const resource = new URL(request.url()).pathname.slice(1);
+        if (request.method() === 'HEAD') headRequests.push(resource);
+        await route.fulfill({ status: unavailable.has(resource) ? 404 : 200, body: '' });
+      });
+    }
+    const map = {
+      version: 1,
+      spaces: {
+        A: {
+          panoramas: {
+            Start: {},
+            P1: { marks: [{ id: 'photos', type: 'photo', x: 0.5, y: 0.5 }] }
+          }
+        },
+        B: {
+          panoramas: {
+            P2: {
+              src: missingPanorama,
+              poster: missingPoster,
+              marks: [{ id: 'gallery', kind: 'photo', x: 0.5, y: 0.5, photos: [{ url: missingPhoto }] }]
+            }
+          }
+        }
+      }
+    };
+    await page.locator('#story360Input').setInputFiles({
+      name: 'story360.js',
+      mimeType: 'text/javascript',
+      buffer: Buffer.from(`window.STORY360 = ${JSON.stringify(map)};`)
+    });
+    const panoramaSelect = page.locator('#panoramaSelect');
+    await expect(panoramaSelect).toHaveValue('A.Start');
+    await panoramaSelect.selectOption('A.P1');
+    await expect(page.locator('#backPanoramaBtn')).toBeEnabled();
+
+    const requestedPanorama = page.waitForEvent('filechooser');
+    await page.locator('#choosePanoramaFileBtn').click();
+    const firstChooser = await requestedPanorama;
+    expect(firstChooser.isMultiple()).toBe(false);
+    expect(await firstChooser.element().getAttribute('webkitdirectory')).toBeNull();
+    expect(await firstChooser.element().getAttribute('accept')).toBe('.css');
+    await firstChooser.setFiles({ name: 'p1-360.css', mimeType: 'text/css', buffer: Buffer.alloc(0) });
+    const assetPath = page.locator('#assetPathInput');
+    await expect(assetPath).toHaveValue('assets/360/p1-360.css');
+
+    await assetPath.fill('assets/360/lobby/old-360.css');
+    const requestedReplacement = page.waitForEvent('filechooser');
+    await page.locator('#choosePanoramaFileBtn').click();
+    const replacementChooser = await requestedReplacement;
+    await replacementChooser.setFiles({ name: 'p1-360.css', mimeType: 'text/css', buffer: Buffer.alloc(0) });
+    await expect(assetPath).toHaveValue(panoramaPath);
+
+    const photo = page.locator('.photo-image-row');
+    await photo.locator('input').first().fill('assets/photos/');
+    const requestedPhoto = page.waitForEvent('filechooser');
+    await photo.getByRole('button', { name: 'Выбрать файл…' }).click();
+    const photoChooser = await requestedPhoto;
+    expect(await photoChooser.element().getAttribute('accept')).toContain('.webp');
+    await photoChooser.setFiles({ name: 'lobby.webp', mimeType: 'image/webp', buffer: Buffer.alloc(0) });
+    await expect(photo.locator('input').first()).toHaveValue(photoPath);
+    await expect(page.locator('input[webkitdirectory]')).toHaveCount(0);
+
+    const status = page.locator('#projectSaveStatus');
+    const downloadButton = page.locator('#downloadStory360JsBtn');
+    await page.locator('#saveStory360LocalBtn').click();
+    await expect(status).toContainText('Версия сохранена в браузере');
+    expect(headRequests).toEqual([]);
+    const downloaded = [];
+    page.on('download', function recordDownload(download) { downloaded.push(download); });
+    if (protocol === 'http') {
+      await downloadButton.click();
+      await expect(status).toContainText(`B.P2 — «${missingPanorama}»`);
+      await expect(status).toContainText(`B.P2, запасное изображение — «${missingPoster}»`);
+      await expect(status).toContainText(`B.P2, метка gallery — «${missingPhoto}»`);
+      expect(headRequests.sort()).toEqual([panoramaPath, photoPath, missingPanorama, missingPoster, missingPhoto].sort());
+      unavailable.clear();
+    }
+
+    const downloadPromise = page.waitForEvent('download');
+    await downloadButton.click();
+    const download = await downloadPromise;
+    expect(downloaded).toHaveLength(1);
+    const source = await readFile(await download.path(), 'utf8');
+    expect(source).toContain(panoramaPath);
+    expect(source).toContain(photoPath);
     expect(pageErrors).toEqual([]);
   });
 }

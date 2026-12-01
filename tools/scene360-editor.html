@@ -736,6 +736,16 @@
       border-color: rgba(220, 90, 90, 0.45);
     }
 
+    .asset-path-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px;
+    }
+
+    .asset-path-row button {
+      width: auto;
+    }
+
     details.advanced-section {
       margin: 10px 0;
       border: 1px solid rgba(58, 67, 90, 0.8);
@@ -1054,7 +1064,10 @@
 
       <div class="row">
         <label for="assetPathInput">Путь CSS-пакета для story360</label>
-        <input id="assetPathInput" type="text" value="" placeholder="assets/360/korpusnight/174-360.css" aria-describedby="assetPathWarning" />
+        <div class="asset-path-row">
+          <input id="assetPathInput" type="text" value="" placeholder="assets/360/korpusnight/174-360.css" aria-describedby="assetPathWarning" />
+          <button id="choosePanoramaFileBtn" type="button" aria-haspopup="dialog">Выбрать файл…</button>
+        </div>
         <div class="status asset-status asset-path-warning" id="assetPathWarning" role="status" hidden></div>
         <div class="status asset-status" id="assetStatusBox">CSS-пакет панорамы ещё не загружен.</div>
       </div>
@@ -1314,6 +1327,8 @@
     </div>
   </div>
 
+  <input id="assetFileInput" type="file" hidden />
+
   <script src="../engine/resource-path-policy.js"></script>
   <script src="../lib/three.min.js"></script>
   <script>
@@ -1336,6 +1351,9 @@
     var bgIdInput = document.getElementById("bgIdInput");
     var assetPathInput = document.getElementById("assetPathInput");
     var assetPathWarning = document.getElementById("assetPathWarning");
+    var choosePanoramaFileBtn = document.getElementById("choosePanoramaFileBtn");
+    var assetFileInput = document.getElementById("assetFileInput");
+    var assetFileTarget = null;
     var loadAssetPathBtn = document.getElementById("loadAssetPathBtn");
     var assetStatusBox = document.getElementById("assetStatusBox");
     var panoramaAutosaveStatus = document.getElementById("panoramaAutosaveStatus");
@@ -1629,11 +1647,14 @@
     }
 
     /**
-     * Нормализует images[] photo-метки при импорте story360 в редактор.
+     * Нормализует пути фото при импорте и проверке карты, включая совместимые поля photos и url.
      */
     function normalizeEditorPhotoImages(mark) {
       if (!mark || typeof mark !== "object") return [];
-      var raw = mark.images !== undefined ? mark.images : (mark.image !== undefined ? mark.image : mark.photo);
+      var raw = mark.images;
+      if (raw === undefined) raw = mark.image;
+      if (raw === undefined) raw = mark.photos;
+      if (raw === undefined) raw = mark.photo;
       var list = [];
       if (Array.isArray(raw)) {
         raw.forEach(function (item) {
@@ -1641,7 +1662,7 @@
             var f = String(item || "").trim();
             if (f) list.push({ file: f, caption: "" });
           } else if (item && typeof item === "object") {
-            var file = String(item.file || item.src || item.path || "").trim();
+            var file = String(item.file || item.src || item.path || item.url || "").trim();
             var cap = String(item.caption || item.text || "").trim();
             if (file) list.push({ file: file, caption: cap });
           }
@@ -1744,6 +1765,41 @@
       assetPathWarning.hidden = !error;
       assetPathWarning.textContent = error ? "Движок отклонит путь: " + error : "";
       assetPathInput.setAttribute("aria-invalid", error ? "true" : "false");
+    }
+
+    /**
+     * Открывает системное окно выбора одного файла нужного типа для текущего поля.
+     */
+    function chooseAssetFile(input, kind) {
+      assetFileTarget = { input: input, kind: kind };
+      assetFileInput.value = "";
+      assetFileInput.accept = kind === "panorama" ? ".css" : ".jpg,.jpeg,.png,.webp,.gif,.svg,.avif";
+      assetFileInput.click();
+    }
+
+    /**
+     * Подставляет имя выбранного файла в каталог из поля: браузер не раскрывает фактический путь к файлу.
+     */
+    function applyAssetFileName() {
+      var file = assetFileInput.files[0];
+      var target = assetFileTarget;
+      assetFileTarget = null;
+      assetFileInput.value = "";
+      if (!file || !target || !target.input.isConnected) return;
+      if (target.kind === "panorama" && !isSupportedPanoramaCssPackPath(file.name)) {
+        setAssetStatus("Выберите CSS-пакет с именем вида panorama-360.css.", true);
+        return;
+      }
+
+      var input = target.input;
+      var current = input.value.trim();
+      var directory = current.slice(0, current.lastIndexOf("/") + 1);
+      if (!directory) directory = target.kind === "panorama" ? "assets/360/" : "assets/";
+      input.value = directory + file.name;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      // Выделение помогает сразу поправить каталог, если выбранный файл находится в другой папке.
+      input.focus();
+      input.setSelectionRange(0, directory.length);
     }
 
     /**
@@ -4587,7 +4643,7 @@
     }
 
     /**
-     * Рисует редактор набора изображений photo-метки: file, caption, порядок и удаление.
+     * Рисует редактор photo-метки с ручным вводом и выбором пути, подписями и порядком фотографий.
      */
     function appendPhotoImagesEditor(container, point, pointIdx) {
       var list = ensurePointPhotoImages(point);
@@ -4636,7 +4692,19 @@
             list[imageIdx].file = fileInput.value;
             commitPhotoList();
           });
-          row.appendChild(fileInput);
+          var pathRow = document.createElement("div");
+          pathRow.className = "asset-path-row";
+          pathRow.appendChild(fileInput);
+          var chooseFileBtn = document.createElement("button");
+          chooseFileBtn.type = "button";
+          chooseFileBtn.textContent = "Выбрать файл…";
+          chooseFileBtn.setAttribute("aria-haspopup", "dialog");
+          chooseFileBtn.addEventListener("click", function () {
+            // Каждое фото получает путь только в своём поле.
+            chooseAssetFile(fileInput, "image");
+          });
+          pathRow.appendChild(chooseFileBtn);
+          row.appendChild(pathRow);
 
           var capInput = document.createElement("input");
           capInput.type = "text";
@@ -6780,19 +6848,84 @@
     }
 
     /**
-     * Собирает ошибки путей всей карты, включая панорамы, которые после импорта ещё не открывали.
+     * Собирает проверенные пути всей карты и сохраняет места их использования для диагностики экспорта.
      */
-    function collectStory360PanoramaPathErrors(data) {
+    function collectStory360ExportPaths(data) {
       var errors = [];
+      var resourceRefs = new Map();
+      var policy = window.VNResourcePathPolicy;
+
+      // Применяет политику до HTTP-запросов и объединяет повторные ссылки на один файл.
+      function addPath(path, reference, kind) {
+        if (!path) return;
+        var result = policy && policy.validate(path, kind);
+        if (!result || !result.ok) {
+          var reason = result ? result.message : "Правила проверки путей движка недоступны.";
+          errors.push(reference + " — «" + path + "»: " + reason);
+          return;
+        }
+        if (!resourceRefs.has(path)) resourceRefs.set(path, new Set());
+        resourceRefs.get(path).add(reference);
+      }
+
       Object.keys(data.spaces).forEach(function (spaceId) {
         var panoramas = data.spaces[spaceId].panoramas;
         Object.keys(panoramas).forEach(function (panoramaId) {
-          var path = getPanoramaAssetPath(panoramas[panoramaId]);
-          var error = getStory360PanoramaPathError(path);
-          if (error) errors.push(spaceId + "." + panoramaId + " — «" + path + "»: " + error);
+          var panorama = panoramas[panoramaId];
+          if (!panorama) return;
+          var reference = spaceId + "." + panoramaId;
+          addPath(getPanoramaAssetPath(panorama), reference, "panorama");
+          addPath(String(panorama.fallback || panorama.poster || "").trim(), reference + ", запасное изображение", "image");
+          var marks = panorama.marks || panorama.hotspots || panorama.points;
+          if (!Array.isArray(marks)) return;
+          marks.forEach(function (mark, index) {
+            if (!mark || normalizePointType(mark.type || mark.kind) !== "photo") return;
+            var markReference = reference + ", метка " + (mark.id || (index + 1));
+            normalizeEditorPhotoImages(mark).forEach(function (image) {
+              addPath(image.file, markReference, "image");
+            });
+          });
         });
       });
-      return errors;
+      return { errors: errors, resourceRefs: resourceRefs };
+    }
+
+    /**
+     * Проверяет наличие файлов по HTTP без загрузки содержимого, ограничивая число запросов и общее ожидание.
+     */
+    async function checkStory360ExportFiles(resourceRefs) {
+      var errors = [];
+      var complete = true;
+      var pending = resourceRefs.entries();
+      var controller = new AbortController();
+      var timeout = setTimeout(function () { controller.abort(); }, 6000);
+
+      // Воркеры берут разные файлы из общей очереди; только 404 и 410 подтверждают отсутствие файла.
+      async function probeFiles() {
+        for (var entry of pending) {
+          if (controller.signal.aborted) break;
+          var path = entry[0];
+          try {
+            var response = await fetch(new URL("../" + path, window.location.href), {
+              method: "HEAD", cache: "no-store", mode: "same-origin", redirect: "error", signal: controller.signal
+            });
+            if (response.status === 404 || response.status === 410) {
+              errors.push(Array.from(entry[1]).join("; ") + " — «" + path + "»: файл не найден.");
+            } else if (!response.ok) {
+              complete = false;
+            }
+          } catch (error) {
+            complete = false;
+          }
+        }
+      }
+
+      try {
+        await Promise.all(Array.from({ length: Math.min(6, resourceRefs.size) }, probeFiles));
+      } finally {
+        clearTimeout(timeout);
+      }
+      return { errors: errors, complete: complete && !controller.signal.aborted };
     }
 
     /**
@@ -6824,21 +6957,41 @@
     }
 
     /**
-     * Проверяет рабочую копию перед скачиванием, сохраняя её доступной для исправления путей.
+     * Проверяет пути и наличие ресурсов только при экспорте файла, сохраняя рабочую копию для исправлений.
      */
-    function downloadStory360Js() {
+    async function downloadStory360Js() {
       saveCurrentPanoramaToData();
       story360Data = normalizeStory360Data(story360Data);
-      var errors = collectStory360PanoramaPathErrors(story360Data);
-      if (errors.length) {
-        setProjectSaveStatus("Исправьте пути панорам перед скачиванием story360.js.\n" + errors.join("\n"), "error");
+      var paths = collectStory360ExportPaths(story360Data);
+      if (paths.errors.length) {
+        setProjectSaveStatus("Исправьте пути панорам и связанных файлов перед скачиванием story360.js.\n" + paths.errors.join("\n"), "error");
         return;
       }
-      downloadTextFile("story360.js", buildStory360JsText(story360Data), "application/javascript;charset=utf-8");
+      // Сверяется та же версия карты, которая будет скачана после ответа сервера.
+      var source = buildStory360JsText(story360Data);
+      var verificationHint = "";
+      if (paths.resourceRefs.size && /^https?:$/.test(window.location.protocol)) {
+        setProjectSaveStatus("Проверяю наличие файлов…", "dirty");
+        downloadStory360JsBtn.disabled = true;
+        var checked;
+        try {
+          checked = await checkStory360ExportFiles(paths.resourceRefs);
+        } finally {
+          downloadStory360JsBtn.disabled = false;
+        }
+        if (checked.errors.length) {
+          setProjectSaveStatus("Файлы для story360.js не найдены.\n" + checked.errors.join("\n"), "error");
+          return;
+        }
+        if (!checked.complete) verificationHint = " Наличие части файлов не удалось подтвердить по HTTP.";
+      } else if (paths.resourceRefs.size) {
+        verificationHint = " Проверка наличия файлов доступна при открытии редактора через HTTP(S).";
+      }
+      downloadTextFile("story360.js", source, "application/javascript;charset=utf-8");
       if (editorHasUnsavedChanges) {
-        setProjectSaveStatus("Файл скачан. В браузере остаётся предыдущая сохранённая версия.", "dirty");
+        setProjectSaveStatus("Файл скачан. В браузере остаётся предыдущая сохранённая версия." + verificationHint, "dirty");
       } else {
-        setProjectSaveStatus("Файл скачан из сохранённой версии браузера.", "saved");
+        setProjectSaveStatus("Файл скачан из сохранённой версии браузера." + verificationHint, "saved");
       }
     }
 
@@ -7219,6 +7372,13 @@
       loadAssetPathBtn.addEventListener("click", function () {
         loadAssetPath(assetPathInput.value);
       });
+
+      // Поля путей используют один системный выбор файла без сохранения объекта File.
+      choosePanoramaFileBtn.addEventListener("click", function () {
+        chooseAssetFile(assetPathInput, "panorama");
+      });
+      assetFileInput.addEventListener("change", applyAssetFileName);
+      assetFileInput.addEventListener("cancel", function () { assetFileTarget = null; });
 
       // Legacy-обработчики остаются готовыми к возврату, но не регистрируются, пока соответствующая разметка закомментирована.
       if (packFileInput) {
