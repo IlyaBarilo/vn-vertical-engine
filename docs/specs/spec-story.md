@@ -870,11 +870,11 @@ igor color=#F00
 <audioId> file=<path>
 ```
 
-Пример:
+Чтобы использовать свой трек, поместите файл в `assets/audio/`. Например, файл `day.mp3` можно объявить так.
 
 ```text
 [audio]
-bgmDay file=assets/audio/bgm_campus_day.mp3
+bgmDay file=assets/audio/day.mp3
 ```
 
 Использование в сцене:

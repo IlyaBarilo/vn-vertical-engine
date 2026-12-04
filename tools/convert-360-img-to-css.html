@@ -569,14 +569,17 @@
       };
     }
 
-    // Экранирует короткие пользовательские строки перед выводом в HTML.
-    function escapeHtml(raw) {
-      return String(raw || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
+    // Воспроизводит обработку пустых значений, переводов строк и нулевого символа в прежних HTML-подписях.
+    function infoText(value) {
+      return String(value || "").replace(/\r\n?/g, "\n").replace(/\u0000/g, "");
+    }
+
+    // Создаёт элемент оформления, в котором имя файла или сообщение всегда остаётся текстом.
+    function createInfoElement(tag, text, className) {
+      var element = document.createElement(tag);
+      if (className) element.className = className;
+      element.textContent = infoText(text);
+      return element;
     }
 
     // Разбивает длинную строку data-url на куски, чтобы итоговый файл легче открывался в редакторе.
@@ -681,17 +684,16 @@
       var ratio = meta.height > 0 ? meta.width / meta.height : 0;
       var ratioDiff = Math.abs(ratio - 2);
       var ratioOk = ratioDiff <= 0.05;
-      imageInfoEl.innerHTML =
-        "Файл: <span class='mono'>" + escapeHtml(meta.name) + "</span>, " +
-        "размер: " + formatBytes(meta.size) + ", " +
-        "кадр: " + meta.width + "x" + meta.height + ", " +
-        "ratio: " + ratio.toFixed(4) + " " +
-        (ratioOk ? "<span class='ok'>(OK ~ 2:1)</span>" : "<span class='warn'>(не похоже на 2:1)</span>");
+      imageInfoEl.replaceChildren(
+        "Файл: ", createInfoElement("span", meta.name, "mono"),
+        ", размер: " + formatBytes(meta.size) + ", кадр: " + meta.width + "x" + meta.height + ", ratio: " + ratio.toFixed(4) + " ",
+        createInfoElement("span", ratioOk ? "(OK ~ 2:1)" : "(не похоже на 2:1)", ratioOk ? "ok" : "warn")
+      );
       var packSummary = formatPackMetaSummary(meta.packMeta, meta.packFormat);
       if (packSummary) {
-        imageInfoEl.innerHTML += "<br>" + escapeHtml(packSummary);
+        imageInfoEl.append(document.createElement("br"), infoText(packSummary));
       } else if (meta.fromPack) {
-        imageInfoEl.innerHTML += "<br>Метаданные пакета не найдены: это допустимо для старых JS-пакетов.";
+        imageInfoEl.append(document.createElement("br"), "Метаданные пакета не найдены: это допустимо для старых JS-пакетов.");
       }
       imageInfoEl.className = "hint";
       btnDownloadImageNormal.disabled = false;
@@ -1240,13 +1242,12 @@
         var tag = mode === "mobile" ? "mobile" : "normal";
         var fileName = base + "-" + tag + "." + ext;
         downloadDataUrlAsFile(variant.dataUrl, fileName);
-        var okMsg = "<span class='ok'>Сохранено: " + escapeHtml(fileName) + "</span>";
+        statusEl.replaceChildren(createInfoElement("span", "Сохранено: " + fileName, "ok"));
         if (variant.warnings && variant.warnings.length) {
-          okMsg += " <span class='warn'>" + escapeHtml(variant.warnings.join(" ")) + "</span>";
+          statusEl.append(" ", createInfoElement("span", variant.warnings.join(" "), "warn"));
         }
-        statusEl.innerHTML = okMsg;
       } catch (err) {
-        statusEl.innerHTML = "<span class='warn'>" + escapeHtml(err.message) + "</span>";
+        statusEl.replaceChildren(createInfoElement("span", err.message, "warn"));
       }
     }
 
@@ -1380,10 +1381,10 @@
       setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
     }
 
-    // Добавляет строку метаданных в карточку результата.
+    // Оставляет название полужирным, а значение записывает текстом с прежней обработкой пустых полей.
     function appendMetaLine(parent, label, value) {
       var line = document.createElement("div");
-      line.innerHTML = "<strong>" + escapeHtml(label) + ":</strong> " + escapeHtml(value);
+      line.append(createInfoElement("strong", String(label || "") + ":"), " " + infoText(value));
       parent.appendChild(line);
     }
 
@@ -1459,7 +1460,7 @@
     // Очищает пакетное превью, когда очередь еще не стартовала или настройки изменились до нового запуска.
     function resetBatchCurrentPreview(message) {
       if (!batchPreviewGridEl) return;
-      batchPreviewGridEl.innerHTML = '<div class="hint">' + escapeHtml(message || "Во время пакетной обработки здесь появится текущий обработанный файл.") + '</div>';
+      batchPreviewGridEl.replaceChildren(createInfoElement("div", message || "Во время пакетной обработки здесь появится текущий обработанный файл.", "hint"));
     }
 
     // Показывает последний собранный в очереди CSS-файл и его итоговое имя.
@@ -1856,7 +1857,7 @@
         loadedMeta = null;
         loadedImage = null;
         updateImageInfo(null);
-        statusEl.innerHTML = "<span class='warn'>" + err.message + "</span>";
+        statusEl.replaceChildren(createInfoElement("span", err.message, "warn"));
       });
     });
 
@@ -1882,13 +1883,13 @@
         loadedMeta = null;
         loadedImage = null;
         updateImageInfo(null);
-        statusEl.innerHTML = "<span class='warn'>" + escapeHtml(err.message) + "</span>";
+        statusEl.replaceChildren(createInfoElement("span", err.message, "warn"));
         return;
       }
       statusEl.textContent = "Разбор " + packFormat + "-пакета...";
       var reader = new FileReader();
       reader.onerror = function() {
-        statusEl.innerHTML = "<span class='warn'>Ошибка чтения " + packFormat + "-файла.</span>";
+        statusEl.replaceChildren(createInfoElement("span", "Ошибка чтения " + packFormat + "-файла.", "warn"));
       };
       reader.onload = function() {
         Promise.resolve().then(function() {
@@ -1909,16 +1910,16 @@
           var extractionMessage = packFormat === "CSS"
             ? "Изображение извлечено из CSS-пакета без применения его правил. Можно генерировать CSS."
             : "Изображение извлечено из старого JS-пакета без выполнения JavaScript. Можно генерировать CSS.";
-          statusEl.innerHTML = "<span class='ok'>" + extractionMessage + "</span>" +
-            (packSummary
-              ? " " + escapeHtml(packSummary)
-              : " Метаданные сохранения отсутствуют, старый JS-пакет принят.");
+          statusEl.replaceChildren(
+            createInfoElement("span", extractionMessage, "ok"),
+            " " + infoText(packSummary || "Метаданные сохранения отсутствуют, старый JS-пакет принят.")
+          );
         }).catch(function(err) {
           loadedDataUrl = "";
           loadedMeta = null;
           loadedImage = null;
           updateImageInfo(null);
-          statusEl.innerHTML = "<span class='warn'>" + escapeHtml(err.message) + "</span>";
+          statusEl.replaceChildren(createInfoElement("span", err.message, "warn"));
         });
       };
       reader.readAsText(file);
@@ -1980,7 +1981,7 @@
           statusEl.innerHTML = "<span class='ok'>Готово. Пакеты normal/mobile сформированы в формате CSS.</span>";
         } catch (err) {
           resetGeneratedPacks();
-          statusEl.innerHTML = "<span class='warn'>" + escapeHtml(err.message) + "</span>";
+          statusEl.replaceChildren(createInfoElement("span", err.message, "warn"));
         } finally {
           btnGenerate.disabled = false;
         }

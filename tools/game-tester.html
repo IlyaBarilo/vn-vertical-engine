@@ -1004,6 +1004,7 @@
     const STORAGE_KEY = 'vn-game-tester-settings-v4';
     const AUTO_VISUAL_CAPTURE_INTERVAL_MS = 5000;
     const GAME_PROTOCOL_VERSION = 2;
+    const visualHtmlEntities = { '"': '&quot;', "'": '&#39;', '<': '&lt;', '>': '&gt;', '&': '&amp;' };
 
     const els = {
       workspaceTabs: Array.from(document.querySelectorAll('[data-workspace-tab]')),
@@ -1355,25 +1356,36 @@
       return info.dominant.length + ' осн. / ' + info.accents.length + ' акц.';
     }
 
-    // Рисует один ряд цветовых образцов с процентом и сектором цветового круга.
+    // Собирает образцы в DOM и возвращает разметку ряда для общего шаблона палитры.
     function renderPaletteItems(items, limit){
       const list = Array.isArray(items) ? items.slice(0, limit) : [];
       if (!list.length){
         return '<span class="muted small">нет данных</span>';
       }
 
-      return list.map((item) => {
-        const hex = escapeHtml(safeVisualCssColor(item.hex, '#000000'));
+      const row = document.createElement('div');
+      // Пропуски в разреженном массиве снимка не создают пустых образцов.
+      list.forEach(function appendSwatch(item) {
+        const color = safeVisualCssColor(item.hex, '#000000');
         const percent = Number.isFinite(item.percent) ? item.percent.toFixed(1) + '%' : '';
-        const hueName = item.hueName ? escapeHtml(item.hueName) : '';
-        const title = hex + (percent ? ' ' + percent : '') + (hueName ? ' · ' + hueName : '');
-        return (
-          '<div class="visual-palette-item" title="' + escapeHtml(title) + '">' +
-            '<span class="visual-swatch" style="background:' + hex + '"></span>' +
-            '<span class="visual-swatch-label">' + hex + '<br>' + escapeHtml(percent || hueName) + (percent && hueName ? '<br>' + hueName : '') + '</span>' +
-          '</div>'
-        );
-      }).join('');
+        const hue = item.hueName ? String(item.hueName) : '';
+        // В прежней палитре title и строка без процента показывали сущности буквально.
+        const hueAsEntities = escapeHtml(hue);
+        const sample = document.createElement('div');
+        sample.className = 'visual-palette-item';
+        sample.title = color + (percent ? ' ' + percent : '') + (hue ? ' · ' + hueAsEntities : '');
+
+        const swatch = document.createElement('span');
+        swatch.className = 'visual-swatch';
+        swatch.setAttribute('style', 'background:' + color);
+        const label = document.createElement('span');
+        label.className = 'visual-swatch-label';
+        label.append(color, document.createElement('br'), percent || hueAsEntities);
+        if (percent && hue) label.append(document.createElement('br'), hue);
+        sample.append(swatch, label);
+        row.appendChild(sample);
+      });
+      return row.innerHTML;
     }
 
     // Рисует цветовой круг: не геометрию круга, а сжатую шкалу занятых hue-секторов и текстовую гармонию.
@@ -3236,14 +3248,9 @@
       els.gameFrame.setAttribute('referrerpolicy', 'no-referrer');
     }
 
-    // Экранирует текст для оставшихся шаблонов визуальной диагностики, включая значения атрибутов.
+    // Кодирует исходные символы один раз за вызов для текста, title и data-атрибутов диагностики.
     function escapeHtml(value){
-      return String(value)
-        .replaceAll('&','&amp;')
-        .replaceAll('<','&lt;')
-        .replaceAll('>','&gt;')
-        .replaceAll('"','&quot;')
-        .replaceAll("'",'&#39;');
+      return String(value).replace(/[&<>"']/g, character => visualHtmlEntities[character]);
     }
 
     function stringifyPayload(payload){

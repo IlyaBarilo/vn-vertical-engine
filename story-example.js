@@ -75,13 +75,6 @@ igor emotion=smile file=assets/characters/ch-igor-smile.webp
 [video]
 videoLab file=assets/backgrounds/bg-it-lab.mp4 poster=assets/backgrounds/bg-it-lab.webp volume=0.0
 
-[audio] 
-# Формат описания для музыки:
-# название_музыки = путь_и_название_файла
-bgmDay file=assets/audio/bgm-campus-day.mp3 volume=0.7
-# bgmMysteryTest file=assets/audio/bgm-library-mystery.mp3
-# sfxClickTest file=assets/audio/sfx-button-click.mp3
-
 [game]
 # Все встроенные игры используют протокол v2 и наследуют strict из [meta].
 gmCoffeeRush file=assets/games/coffee-rush.html title="Удержи кофейный поток" description="Лови заказы на кофе и не нажимай на мусор. Чем выше сложность, тем быстрее поток и больше лишних объектов." cover=assets/games/coffee-rush.webp
@@ -115,20 +108,6 @@ scene scIntro01
 
 
 bg bgCampusHall
-
-# Проигрывание музыки:
-# music название_музыки
-# music название_музыки loop
-# music название_музыки loop=true
-# music название_музыки loop=false
-# Примечание: loop без значения работает как loop=true и включает постоянный повтор.
-# Примеры:
-# music bgmDay - музыка без повтора
-# music bgmDay loop - музыка с повтором
-# music stop - остановить музыку
-
-music bgmDay loop
-
 
 # Проверка работы игры
 # game gmCoffeeRush difficulty=1 result=coffeeResult x=1 y=100
@@ -178,9 +157,6 @@ bg bgLibraryEveningWide scroll=false
 
 show anna thinking
 anna: "Есть вопрос: куда ведём посетителя дальше, чтобы он почувствовал атмосферу вуза?"
-
-# music bgmMystery
-
 
 menu
 "Зайти в кафе и услышать студенческие байки" -> scBranchCafe01

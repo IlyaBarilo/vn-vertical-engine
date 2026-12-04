@@ -14352,29 +14352,25 @@ function keysSorted(obj) {
   return arr;
 }
 
-// Экранирует текст перед включением в создаваемые движком HTML-фрагменты.
-function escapeHtml(s) {
-  s = String(s);
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
+// Метка и комментарий занимают одну строку DSL; каждый управляющий символ сохраняет место в тексте.
+function normalizeMermaidLine(value) {
+  var text = value === undefined || value === null ? "" : String(value);
+  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ");
 }
 
-// Экранирует пользовательский текст для HTML-метки Mermaid и заменяет управляющие символы, способные разорвать строку DSL.
+// Mermaid распознаёт #39; как апостроф в тексте и атрибутах метки. Амперсанд перед #39; остался бы видимым.
+var mermaidLabelEntities = { '"': "&quot;", "'": "#39;", "<": "&lt;", ">": "&gt;", "&": "&amp;" };
+
+// Кодирует исходные символы для текста и атрибутов метки одним проходом по подготовленной строке.
 function escapeMermaidLabelText(value) {
-  var singleLine = String(value === undefined || value === null ? "" : value)
-    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ");
-  return escapeHtml(singleLine);
+  return normalizeMermaidLine(value).replace(/[&<>"']/g, function encodeLabelCharacter(character) {
+    return mermaidLabelEntities[character];
+  });
 }
 
 // Делает пользовательский заголовок безопасным комментарием Mermaid без перевода строки или новой директивы.
 function escapeMermaidComment(value) {
-  return String(value === undefined || value === null ? "" : value)
-    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ")
-    .replace(/%%/g, "% %");
+  return normalizeMermaidLine(value).replace(/%%/g, "% %");
 }
 
 // Применяет интерфейсные параметры в CSS variables.

@@ -4995,17 +4995,6 @@
     }
 
     /**
-     * Экранирует HTML в текстовых подписях списка.
-     */
-    function escapeHtml(text) {
-      return String(text)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-
-    /**
      * Форматирует значение from= для подсказки экспорта: обычные sceneId оставляет без кавычек, сложные ключи экранирует.
      */
     function formatGoto360ParamValue(value) {

@@ -1572,31 +1572,31 @@
     return `${yyyy}-${mm}-${dd}`;
   }
 
-  function hashString(text) {
-    let hash = 2166136261;
-    for (let i = 0; i < text.length; i++) {
-      hash ^= text.charCodeAt(i);
-      hash = Math.imul(hash, 16777619);
+  // Создаёт отдельную повторяемую последовательность для ключа клетки или очереди подсказок.
+  function createPuzzleSequence(key) {
+    const side = 1000003;
+    let row = 1;
+    let column = 1;
+
+    // На каждом шаге координаты сдвигают друг друга. Ограничение поля сохраняет точную целую арифметику.
+    function advance(symbol = 0) {
+      row = (row + column * column + symbol + 1) % side;
+      column = (column + row * row + 1) % side;
+      return column / side;
     }
-    return hash >>> 0;
+
+    for (let index = 0; index < key.length; index++) {
+      advance(key.charCodeAt(index));
+    }
+    return advance;
   }
 
-  function rngFromText(text) {
-    let seed = hashString(text);
-    return () => {
-      seed += 0x6D2B79F5;
-      let t = seed;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
+  // Переставляет копию очереди по её собственному ключу, сохраняя повторяющиеся элементы с их весом.
   function shuffled(items, salt) {
     const copy = [...items];
-    const rng = rngFromText(`${state.seedText}|${salt}`);
+    const nextFraction = createPuzzleSequence(`${state.seedText}|${salt}`);
     for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
+      const j = Math.floor(nextFraction() * (i + 1));
       [copy[i], copy[j]] = [copy[j], copy[i]];
     }
     return copy;
@@ -1761,15 +1761,16 @@
     state.seedText = explicitSeed || `${gameId}|${gameData.id}|${dateKey}|${state.difficulty}`;
   }
 
+  // Координаты входят в ключ, поэтому оформление клетки воспроизводится независимо от порядка обхода.
   function setupVisualNoise() {
     state.visual.clear();
     for (let r = 0; r < gameData.rows; r++) {
       for (let c = 0; c < gameData.cols; c++) {
-        const rng = rngFromText(`${state.seedText}|cell|${r}|${c}`);
-        const rotation = (rng() * 2 - 1) * state.rules.maxRotation;
-        const dx = (rng() * 2 - 1) * state.rules.maxOffsetPct * 100;
-        const dy = (rng() * 2 - 1) * state.rules.maxOffsetPct * 100;
-        const scale = 1 + rng() * state.rules.maxScalePct;
+        const nextFraction = createPuzzleSequence(`${state.seedText}|cell|${r}|${c}`);
+        const rotation = (nextFraction() * 2 - 1) * state.rules.maxRotation;
+        const dx = (nextFraction() * 2 - 1) * state.rules.maxOffsetPct * 100;
+        const dy = (nextFraction() * 2 - 1) * state.rules.maxOffsetPct * 100;
+        const scale = 1 + nextFraction() * state.rules.maxScalePct;
         state.visual.set(coordKey(r, c), { rotation, dx, dy, scale });
       }
     }

@@ -1505,6 +1505,24 @@ test('bootstrap сохраняет fallback на story-example.js через fil
   await expect(page).toHaveTitle('Вуз: демо-новелла с выбором');
 });
 
+// Проверяет обычный апостроф и авторское сочетание &' на ребре, в карточке и в её подсказке.
+test('Mermaid сохраняет апострофы и амперсанды в подписях и подсказках', async function({ page }) {
+  const authorText = "O'Brien & <архив> (A&'B)";
+  const story = [
+    '[meta]', 'startScene = intro', 'mode = debug', 'autosave = false', 'transition = none',
+    '[game]', `archive file=assets/__e2e__/game.html title="${authorText}"`,
+    '[scene]', 'scene intro', '"Старый граф"', 'menu', `"${authorText}" -> ending`,
+    'scene ending', '"Финал"'
+  ].join('\n');
+  await openStory(page, '/', { storySource: 'window.STORY_TEXT = ' + JSON.stringify(story), expectedText: 'Старый граф' });
+  await page.locator('#btnStats').click();
+  await page.locator('#btnShowFullGraph').click();
+  const graph = page.locator('#mermaidGraph > svg');
+  await expect(graph.locator('span.edgeLabel').filter({ hasText: 'Brien' })).toHaveText(authorText);
+  await expect(graph.locator('.game-card-title')).toHaveText(authorText);
+  await expect(graph.locator('.game-card')).toHaveAttribute('title', authorText);
+});
+
 // HTML-подобные данные истории остаются текстом, а очищенный SVG не содержит активных узлов, событий и внешних URL.
 test('Mermaid-граф очищает пользовательский HTML перед вставкой в DOM', async function({ page }) {
   const pageErrors = collectPageErrors(page);
@@ -2574,6 +2592,29 @@ test('игра из статистики изолирована от сюжет�
   expect(pageErrors).toEqual([]);
 });
 
+// Сверяет подписи с процентом и без него, а также буквальное написание сущностей в title старого тестера.
+test('палитра тестера сохраняет прежний текст образцов и подсказок', async function({ page }) {
+  const hue = `"O'Brien" & <b> &amp;`;
+  const entities = '&quot;O&#39;Brien&quot; &amp; &lt;b&gt; &amp;amp;';
+  await installRepositoryRoutes(page);
+  await page.goto('/tools/game-tester.html');
+  await page.evaluate(function showPalette(name) {
+    window.renderVisualPalette({
+      dominant: [{ hex: '#123456', percent: 0, hueName: name }],
+      accents: [{ hex: '#abcdef', hueName: name }, { hueName: '' }]
+    });
+  }, hue);
+  const samples = page.locator('#visualPalette .visual-palette-item');
+  await expect(samples).toHaveCount(3);
+  await expect(samples.nth(0)).toHaveAttribute('title', '#123456 0.0% · ' + entities);
+  await expect(samples.nth(0).locator('.visual-swatch-label')).toHaveText('#1234560.0%' + hue);
+  await expect(samples.nth(1)).toHaveAttribute('title', '#abcdef · ' + entities);
+  await expect(samples.nth(1).locator('.visual-swatch-label')).toHaveText('#abcdef' + entities);
+  await expect(samples.nth(2)).toHaveAttribute('title', '#000000');
+  await expect(samples.nth(2).locator('.visual-swatch-label')).toHaveText('#000000');
+  await expect(samples.locator('b')).toHaveCount(0);
+});
+
 // Проверяет sandbox тестера, безопасный лог и одноразовую привязку результата к gameInit v2.
 test('тестер мини-игр безопасно проверяет strict-протокол', async function({ page }) {
   const pageErrors = collectPageErrors(page);
@@ -3123,17 +3164,19 @@ test('Scene360 Editor отклоняет 360-изображение по пут�
   expect(pageErrors).toEqual([]);
 });
 
-// Передаёт результат настоящего конвертера в редактор, чтобы формат CSS не расходился между двумя инструментами.
+// Проверяет имя файла в превью и передаёт результат конвертера в редактор для проверки совместимости CSS.
 test('Конвертер создаёт совместимый CSS-пакет 360', async function({ page }) {
   const pageErrors = collectPageErrors(page);
   await installRepositoryRoutes(page);
   await page.goto('/tools/convert-360-img-to-css.html');
+  const imageName = "Кадр O'Brien &amp; лес.png";
   await page.locator('#fileInput').setInputFiles({
-    name: 'converter-source.png',
+    name: imageName,
     mimeType: 'image/png',
     buffer: Buffer.from(tinyPanoramaDataUrl.split(',')[1], 'base64')
   });
   await expect(page.locator('#status')).toContainText('Можно генерировать CSS');
+  await expect(page.locator('#imageInfo .mono')).toHaveText(imageName);
   await page.locator('#btnGenerate').click();
   await expect(page.locator('#status')).toContainText('сформированы в формате CSS');
   await expect(page.locator('#btnDownload')).toBeEnabled();
