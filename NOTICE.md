@@ -47,6 +47,12 @@ SOFTWARE.
 The `mermaid.min.js` file is included in the repository without modifications and is located in the `lib/` directory.
 Mermaid version: 11.13.0.
 
+### Components bundled by Mermaid
+
+The published build includes D3, js-yaml, lodash-es, Cytoscape, KaTeX and DOMPurify.
+Package versions, source archives, copyright notices and license texts are listed in
+[`lib/licenses/mermaid-11.13.0-THIRD-PARTY-NOTICES.txt`](lib/licenses/mermaid-11.13.0-THIRD-PARTY-NOTICES.txt).
+
 ### DOMPurify Included in Mermaid
 
 The bundled `lib/mermaid.min.js` file includes
@@ -113,3 +119,16 @@ SOFTWARE.
 
 The `three.min.js` file is included in the repository without modifications and is located in the `lib/` directory.
 three.js version: 0.152.2 (r152).
+
+### Earcut included in three.js
+
+The r152 implementation of polygon triangulation incorporates Mapbox Earcut 2.2.4.
+Its ISC license and Mapbox copyright notice are included in
+[`lib/licenses/earcut-2.2.4-LICENSE.txt`](lib/licenses/earcut-2.2.4-LICENSE.txt).
+See the [three.js source](https://github.com/mrdoob/three.js/blob/r152/src/extras/Earcut.js).
+
+### Standalone mini-game
+
+The single-file mini-game `board-under-voltage.html` embeds a separate build of
+three.js r152. The HTML marks the boundaries of that library and includes the
+three.js authors’ copyright notice and full MIT license next to the library script.

@@ -135,3 +135,25 @@ test('полные лицензии jsrsasign и встроенного DOMPurif
   assert.ok(domPurifyLicense.includes('Apache License'));
   assert.ok(domPurifyLicense.includes('Mozilla Public License, version 2.0'));
 });
+
+// Сверяет манифест с сопроводительными файлами и уведомлениями отдельных правообладателей.
+test('вложенные компоненты Mermaid и Three.js имеют собственные уведомления', async function() {
+  const { libraries } = await readDependencyManifest();
+  const mermaid = libraries.find(library => library.name === 'mermaid');
+  const three = libraries.find(library => library.name === 'three.js');
+  const earcut = three.embeddedComponents.find(component => component.name === 'Earcut');
+  assert.equal(earcut.version, '2.2.4');
+  assert.equal(earcut.license, 'ISC');
+
+  const [inventory, isc, notice] = await Promise.all([
+    readFile(path.join(repositoryRoot, mermaid.embeddedNoticesFile), 'utf8'),
+    readFile(path.join(repositoryRoot, earcut.licenseFile), 'utf8'),
+    readFile(noticePath, 'utf8')
+  ]);
+  assert.ok(notice.includes(mermaid.embeddedNoticesFile));
+  assert.ok(notice.includes(earcut.licenseFile));
+  assert.ok(isc.includes('Copyright (c) 2016, Mapbox'));
+  for (const entry of ['js-yaml@4.1.1', 'Vitaly Puzrin', 'katex@0.16.25', 'SIL OPEN FONT LICENSE', 'Copyright Joyent']) {
+    assert.ok(inventory.includes(entry), 'В уведомлениях Mermaid отсутствует ' + entry);
+  }
+});

@@ -22,6 +22,7 @@
       "sha256": "3e2002bf333907fae7c1d6860bbc78f5da417bc70b64f3d2268581ba0ba8b96a",
       "license": "MIT",
       "upstream": "https://github.com/mermaid-js/mermaid",
+      "embeddedNoticesFile": "lib/licenses/mermaid-11.13.0-THIRD-PARTY-NOTICES.txt",
       "embeddedComponents": [
         {
           "name": "DOMPurify",
@@ -43,6 +44,15 @@
       "sha256": "218b9f9420af1ee2b773fa066cee0eeb52f7ac76ca2fa11b11b732c1ba0a6e39",
       "license": "MIT",
       "upstream": "https://github.com/mrdoob/three.js",
+      "embeddedComponents": [
+        {
+          "name": "Earcut",
+          "version": "2.2.4",
+          "license": "ISC",
+          "licenseFile": "lib/licenses/earcut-2.2.4-LICENSE.txt",
+          "upstream": "https://github.com/mapbox/earcut"
+        }
+      ],
       "usedBy": [
         "index.html",
         "tools/scene360-editor.html"

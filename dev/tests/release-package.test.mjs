@@ -59,7 +59,9 @@ const requiredSecurityDocuments = [
 // Перечисляет полные тексты лицензий, которые должны сопровождать библиотеки в каждом пользовательском архиве.
 const requiredThirdPartyLicenseFiles = [
   'lib/licenses/jsrsasign-11.1.3-LICENSE.txt',
-  'lib/licenses/dompurify-3.3.1-LICENSE.txt'
+  'lib/licenses/dompurify-3.3.1-LICENSE.txt',
+  'lib/licenses/mermaid-11.13.0-THIRD-PARTY-NOTICES.txt',
+  'lib/licenses/earcut-2.2.4-LICENSE.txt'
 ];
 
 // Читает отслеживаемый файл относительно корня репозитория для проверки состава runtime и релиза.
