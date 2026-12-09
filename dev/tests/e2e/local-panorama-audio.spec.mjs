@@ -2,11 +2,13 @@ import { expect, test } from '@playwright/test';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
+import { PNG } from 'playwright-core/lib/utilsBundle';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const fixtureParent = path.join(repositoryRoot, 'dev/.playwright/local-media');
 const panoramaData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const greenPixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+O8EAAJEAULD4Cs8AAAAAElFTkSuQmCC';
 let fixtureRoot;
 let server;
 let httpOrigin;
@@ -26,8 +28,8 @@ async function writeFixture(relativePath, source) {
   await writeFile(path.join(fixtureRoot, relativePath), source.replace(/\r?\n/g, '\r\n'), 'utf8');
 }
 
-// Создаёт валидный CSS-пакет для выбранного качества; испорченная схема проверяется отдельным сценарием.
-function createPanoramaCss(quality) {
+// Создаёт валидный CSS-пакет для выбранного качества и тестового изображения.
+function createPanoramaCss(quality, dataUrl = panoramaData) {
   return [
     '#vn360-pack {',
     '  --vn360-schema: "vn360-css-pack-v1";',
@@ -35,10 +37,10 @@ function createPanoramaCss(quality) {
     '  --vn360-mime: "image/png";',
     '  --vn360-width: "1";',
     '  --vn360-height: "1";',
-    `  --vn360-size: "${Buffer.from(panoramaData.split(',')[1], 'base64').length}";`,
+    `  --vn360-size: "${Buffer.from(dataUrl.split(',')[1], 'base64').length}";`,
     '  --vn360-quality: "1";',
     '  --vn360-chunk-count: "1";',
-    `  --vn360-data-0: "${panoramaData}";`,
+    `  --vn360-data-0: "${dataUrl}";`,
     '}',
     ''
   ].join('\n');
@@ -80,7 +82,7 @@ async function serveFixture(request, response) {
   }
   try {
     const body = await readFile(filePath);
-    const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+    const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
     response.writeHead(200, { 'Content-Type': mime[path.extname(filePath)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     response.end(body);
   } catch (error) {
@@ -106,6 +108,8 @@ test.beforeAll(async function prepareLocalMediaFixture() {
       await writeFixture(`assets/360/${name}-360${suffix}.css`, name === 'invalid' ? css.replace('vn360-css-pack-v1', 'invalid-schema') : css);
     }
   }
+  await writeFile(path.join(fixtureRoot, 'assets/flat.png'), Buffer.from(greenPixel, 'base64'));
+  await writeFixture('assets/360/graph-360.css', createPanoramaCss('normal', `data:image/png;base64,${greenPixel}`));
   server = createServer(function handleFixtureRequest(request, response) {
     // Ошибка служебного запроса завершает только его ответ.
     serveFixture(request, response).catch(function handleServerFailure() { response.destroy(); });
@@ -142,11 +146,20 @@ async function expectPanoramaReady(page, text) {
   await expect(page.locator('iframe[data-bg360-css-pack-loader]')).toHaveCount(0);
 }
 
-// Наблюдает загрузчики через DOM: BiDi Firefox не обязан выдавать сетевые события для file://.
-async function observePanoramaLoads(page) {
-  // Регистрирует только добавление iframe, не меняя origin, содержимое или способ загрузки пакетов.
-  await page.addInitScript(function installPanoramaObserver() {
+// Наблюдает загрузчики через DOM и отделяет ошибки JavaScript от сообщений браузера о запрете чтения iframe.
+async function observeLocalMedia(page) {
+  // Регистрирует события в новом документе до запуска движка, в том числе после F5.
+  await page.addInitScript(function installLocalMediaObservers() {
     window.__localMediaCssLoads = [];
+    window.__localMediaErrors = [];
+    // WebKit может передать диагностическое сообщение о проверке origin в pageerror без исключения в сценарии.
+    window.addEventListener('error', function recordRuntimeError(event) {
+      if (event instanceof ErrorEvent) window.__localMediaErrors.push(event.message);
+    });
+    // Учитывает также асинхронный отказ, дошедший до окна без обработчика.
+    window.addEventListener('unhandledrejection', function recordUnhandledRejection(event) {
+      window.__localMediaErrors.push(String(event.reason));
+    });
     // Сохраняет пути до удаления временных iframe самим контроллером.
     const observer = new MutationObserver(function recordPanoramaFrames(records) {
       for (const record of records) {
@@ -161,19 +174,87 @@ async function observePanoramaLoads(page) {
   });
 }
 
+// Возвращает наблюдения текущего документа перед перезагрузкой или закрытием страницы.
+async function readLocalMediaObservations(page) {
+  // Копирует журнал загрузок и фактические ошибки сценария из окна тестовой страницы.
+  return page.evaluate(function copyObservations() {
+    return { requests: window.__localMediaCssLoads, errors: window.__localMediaErrors };
+  });
+}
+
+// Читает пиксель готовой страницы, не прокручивая граф и не меняя положение его узлов.
+async function readGraphPixel(page, locator, verticalRatio) {
+  const bounds = await locator.boundingBox();
+  if (!bounds) return [];
+  const screenshot = PNG.sync.read(await page.screenshot({ animations: 'disabled', scale: 'css' }));
+  const x = Math.floor(bounds.x + bounds.width / 2);
+  const y = Math.floor(bounds.y + bounds.height * verticalRatio);
+  if (x < 0 || y < 0 || x >= screenshot.width || y >= screenshot.height) return [];
+  const index = (y * screenshot.width + x) * 4;
+  return Array.from(screenshot.data.subarray(index, index + 4));
+}
+
 for (const protocol of ['file', 'http']) {
+  // Снимает пиксели в ячейках Mermaid: naturalWidth может быть верным даже при сдвиге отрисовки WebKit.
+  test(`миниатюры сцен нарисованы внутри узлов графа: ${protocol}`, async function({ page, browserName }) {
+    const story = [
+      '[meta]', 'startScene = intro', 'mode = debug', 'autosave = false', 'transition = none',
+      '[bg]', 'flat file=assets/flat.png', 'pano file=assets/360/graph-360.css 360 quality=normal',
+      '[scene]', 'scene intro', '"Открытие графа"', 'goto flatScene',
+      'scene flatScene', 'bg flat', '"Обычный фон"', 'goto panoScene',
+      'scene panoScene', 'bg pano', '"Панорама"'
+    ].join('\n');
+    await writeFixture('story.js', `window.STORY_TEXT = ${JSON.stringify(story)};\n`);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(fixtureUrl(protocol));
+    await expect(page.locator('#textBox')).toHaveText('Открытие графа');
+    await page.locator('#btnStats').click();
+    await page.locator('#btnShowFullGraph').click();
+    await expect(page.locator('#graphLoadProgressText')).toHaveText('Graph images loaded');
+
+    for (const id of ['flat', 'pano']) {
+      const thumbnail = page.locator(`#mermaidGraph img.scene-bg-thumbnail[data-id="${id}"]`);
+      await expect(thumbnail).toHaveJSProperty('naturalWidth', 1);
+      // Дожидается центрирования графа и подтверждает отрисовку внутри узла.
+      await expect.poll(async function readThumbnailPixel() {
+        return readGraphPixel(page, thumbnail, 0.5);
+      }, { message: id }).toEqual([0, 255, 66, 255]);
+
+      if (browserName === 'webkit') {
+        if (id === 'pano') {
+          // Воспроизводит масштаб, при котором WebKit передаёт событие SVG вместо содержимого подписи.
+          await thumbnail.evaluate(function routePointerToSvg(image) {
+            image.closest('foreignObject').style.pointerEvents = 'none';
+          });
+        }
+        const frame = page.locator(`#mermaidGraph .scene-bg-frame:has(> img[data-id="${id}"])`);
+        const originalBounds = await frame.boundingBox();
+        // Использует координаты видимой рамки, даже если WebKit адресует событие корневому SVG.
+        await page.mouse.move(originalBounds.x + originalBounds.width / 2, originalBounds.y + originalBounds.height / 2);
+        const preview = page.locator('#panzoomWrapper > canvas.graph-thumbnail-preview');
+        await expect(preview).toBeVisible();
+        expect((await preview.boundingBox()).width).toBeGreaterThan(originalBounds.width * 2);
+        expect(await frame.boundingBox()).toEqual(originalBounds);
+        // Проверяет растровое содержимое увеличенного кадра, включая панораму с освобождённым Blob URL.
+        await expect.poll(async function readPreviewPixel() {
+          return readGraphPixel(page, preview, 0.75);
+        }, { message: id }).toEqual([0, 255, 66, 255]);
+        await page.mouse.move(2, 2);
+        await expect(preview).toHaveCount(0);
+      }
+    }
+    await expect(page.locator('iframe[data-bg360-css-pack-loader]')).toHaveCount(0);
+  });
+
   for (const quality of ['normal', 'mobile']) {
     // Проверяет оба качества, смену фона, повторный старт и F5 с фактической загрузкой CSS.
     test(`локальные панорамы: ${protocol}, ${quality}, переход и перезапуск`, async function({ page }) {
       const warnings = [];
-      const errors = [];
       // Отказ CSS или WebGL делает видимость старого слоя недостаточным доказательством успеха.
       page.on('console', function capturePanoramaWarnings(message) {
         if (message.type() === 'warning' && message.text().includes('[BG360]')) warnings.push(message.text());
       });
-      // Сохраняет необработанные ошибки runtime.
-      page.on('pageerror', function capturePageError(error) { errors.push(error.message); });
-      await observePanoramaLoads(page);
+      await observeLocalMedia(page);
       await writeFixture('story.js', createStory(quality));
       await page.goto(fixtureUrl(protocol));
       await expectPanoramaReady(page, 'Первая панорама');
@@ -183,18 +264,18 @@ for (const protocol of ['file', 'http']) {
       await page.locator('#btnRestart').click();
       await expectPanoramaReady(page, 'Первая панорама');
       // Сохраняет наблюдения текущего документа перед F5.
-      const requests = await page.evaluate(function readPanoramaLoads() { return window.__localMediaCssLoads; });
+      const beforeReload = await readLocalMediaObservations(page);
       await page.reload();
       await expectPanoramaReady(page, 'Первая панорама');
-      // Учитывает повторную загрузку в новом документе после F5.
-      requests.push(...await page.evaluate(function readReloadedPanoramaLoads() { return window.__localMediaCssLoads; }));
+      const afterReload = await readLocalMediaObservations(page);
+      const requests = [...beforeReload.requests, ...afterReload.requests];
       const suffix = quality === 'mobile' ? '-mobile' : '';
       // Подтверждает фактический переход ко второму пакету, а не видимость предыдущей панорамы.
       expect(requests.some(function requestedSecond(url) { return url.endsWith(`/second-360${suffix}.css`); })).toBe(true);
       // Каждый созданный загрузчик должен использовать только запрошенное качество.
       expect(requests.every(function requestedQuality(url) { return quality === 'mobile' ? url.endsWith('-mobile.css') : !url.endsWith('-mobile.css'); })).toBe(true);
       expect(warnings).toEqual([]);
-      expect(errors).toEqual([]);
+      expect([...beforeReload.errors, ...afterReload.errors]).toEqual([]);
     });
   }
 

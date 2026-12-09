@@ -515,7 +515,7 @@
       return nonce;
     }
 
-    // Читает file:// CSS через изолированный link только при запрете текстового доступа; CSP блокирует побочные ресурсы.
+    // Читает file:// CSS из изолированного iframe; CSP разрешает только корневую таблицу стилей.
     function readCssPackFromIsolatedStyle(cssUrl) {
       return new Promise(function(resolve, reject) {
         if (!documentRef || !documentRef.body) {
@@ -526,6 +526,13 @@
         var initialized = false;
         var timeoutId = null;
         var styleNonce = createStyleNonce();
+        var waitsForFrame = windowRef.navigator && windowRef.navigator.vendor === "Apple Computer, Inc.";
+        var styleLink = "";
+        if (waitsForFrame) {
+          // WebKit блокирует обработчики link внутри sandbox. Разметка со статическим link позволяет дождаться внешнего iframe.
+          var linkHref = cssUrl.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+          styleLink = "<link rel=\"stylesheet\" nonce=\"" + styleNonce + "\" referrerpolicy=\"no-referrer\" href=\"" + linkHref + "\">";
+        }
         var frame = trackFrame(documentRef.createElement("iframe"));
         // Firefox не вычисляет custom properties внутри display:none iframe; сохраняем layout вне экрана.
         frame.style.cssText =
@@ -536,7 +543,8 @@
         frame.setAttribute("sandbox", "allow-same-origin");
         frame.setAttribute("referrerpolicy", "no-referrer");
         frame.setAttribute("data-bg360-css-pack-loader", cssUrl);
-        frame.srcdoc = "<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'nonce-" + styleNonce + "'; style-src-attr 'none'; script-src 'none'; img-src 'none'; font-src 'none'; media-src 'none'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'\"><div id=\"vn360-pack\"></div>";
+        frame.srcdoc = "<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'nonce-" + styleNonce + "'; style-src-attr 'none'; script-src 'none'; img-src 'none'; font-src 'none'; media-src 'none'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'\">" +
+          styleLink + "<div id=\"vn360-pack\"></div>";
 
         // Завершает совместимый путь и не оставляет link вместе с iframe в DOM.
         function finish(error, result) {
@@ -550,6 +558,15 @@
           else resolve(result);
         }
 
+        // Читает данные после завершения загрузки корневой таблицы и удаляет изолированный документ.
+        function extractLoadedStyle(marker) {
+          try {
+            finish(null, extractPack(windowRef.getComputedStyle(marker)));
+          } catch (error) {
+            finish(error);
+          }
+        }
+
         frame.onload = function() {
           if (initialized || settled) return;
           initialized = true;
@@ -557,17 +574,18 @@
             var frameDocument = frame.contentDocument;
             var marker = frameDocument && frameDocument.getElementById("vn360-pack");
             if (!frameDocument || !marker) throw new Error("Не удалось создать изолированный загрузчик CSS-пакета.");
+            if (waitsForFrame) {
+              var loadedLink = frameDocument.querySelector("link");
+              if (!loadedLink || !loadedLink.sheet) throw new Error("Не удалось загрузить CSS-пакет: " + cssUrl);
+              extractLoadedStyle(marker);
+              return;
+            }
+            // Chromium может создать объект sheet даже при отсутствии файла, поэтому сохраняем обработчик ошибки link.
             var link = frameDocument.createElement("link");
             link.rel = "stylesheet";
             link.nonce = styleNonce;
             link.referrerPolicy = "no-referrer";
-            link.onload = function() {
-              try {
-                finish(null, extractPack(frame.contentWindow.getComputedStyle(marker)));
-              } catch (error) {
-                finish(error);
-              }
-            };
+            link.onload = function() { extractLoadedStyle(marker); };
             link.onerror = function() {
               finish(new Error("Не удалось загрузить CSS-пакет: " + cssUrl));
             };

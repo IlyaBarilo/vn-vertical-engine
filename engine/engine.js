@@ -1424,6 +1424,10 @@ var graphControls = document.getElementById("graphControls");
 var btnCopyMermaid = document.getElementById("btnCopyMermaid");
 var btnRefreshGraph = document.getElementById("btnRefreshGraph");
 var mermaidGraph = document.getElementById("mermaidGraph");
+// Safari и WebKit-представления Apple теряют координаты HTML-слоёв внутри SVG foreignObject.
+if (mermaidGraph && navigator.vendor === "Apple Computer, Inc.") {
+  mermaidGraph.classList.add("graph-webkit-labels");
+}
 
 // Состояние отображения
 var currentStatsView = "text";
@@ -1694,6 +1698,7 @@ function setStatsView(view) {
   if (!isGraphView) {
     // При уходе с графа отменяем незавершённые Mermaid-render/restore, чтобы они не меняли скрытый DOM.
     graphRenderSequence++;
+    clearGraphThumbnailPreview();
   }
 
   showingGraph = isGraphView;
@@ -10107,6 +10112,7 @@ function hideStatsPanel() {
   statsPanelReturnFocus = null;
   // Закрытие панели не меняет currentStatsView, но все отложенные операции графа уже неактуальны.
   graphRenderSequence++;
+  clearGraphThumbnailPreview();
   elStatsPanel.classList.add("hidden");
   tryResumeNovelAfterStatsClose("hideStatsPanel");
   focusUiElement(returnFocus || btnStats);
@@ -14627,6 +14633,104 @@ var zoomLevelSpan = document.getElementById("zoomLevel");
 var zoomInBtn = document.getElementById("zoomInBtn");
 var zoomOutBtn = document.getElementById("zoomOutBtn");
 var zoomResetBtn = document.getElementById("zoomResetBtn");
+var graphThumbnailPreview = null;
+var graphThumbnailHitAreas = null;
+
+// Убирает увеличенную копию, когда указатель или граф меняет положение.
+function clearGraphThumbnailPreview() {
+  if (!graphThumbnailPreview) return;
+  graphThumbnailPreview.canvas.remove();
+  graphThumbnailPreview = null;
+}
+
+// Сбрасывает координаты миниатюр при изменении раскладки или масштаба графа.
+function resetGraphThumbnailHoverLayout() {
+  graphThumbnailHitAreas = null;
+  clearGraphThumbnailPreview();
+}
+
+// Снимает координаты один раз на текущую раскладку: WebKit может адресовать событие корневому SVG.
+function measureGraphThumbnailHitAreas(viewport) {
+  var thumbnails = mermaidGraph.querySelectorAll(".node foreignObject img");
+  var hitAreas = [];
+  for (var index = 0; index < thumbnails.length; index++) {
+    var thumbnail = thumbnails[index];
+    if (!thumbnail.complete || !thumbnail.naturalWidth || !thumbnail.naturalHeight) continue;
+    // У некоторых панорам WebKit отдаёт размеры растра за пределами кадра. Наведение ограничено видимой рамкой.
+    var frame = thumbnail.closest(".scene-bg-frame, .cew, .bgw, .game-card-image-wrap") || thumbnail;
+    var bounds = frame.getBoundingClientRect();
+    if (bounds.width && bounds.height &&
+        bounds.right > viewport.left && bounds.left < viewport.right &&
+        bounds.bottom > viewport.top && bounds.top < viewport.bottom) {
+      hitAreas.push({ thumbnail: thumbnail, bounds: bounds });
+    }
+  }
+  // При перекрытии узлов сначала проверяем миниатюры, нарисованные поверх остальных.
+  return hitAreas.reverse();
+}
+
+// Показывает увеличенный кадр в HTML-области рядом с SVG и оставляет исходную миниатюру в узле.
+function showGraphThumbnailPreview(event) {
+  if (event.pointerType === "touch" || event.buttons) return;
+  if (!graphThumbnailHitAreas) graphThumbnailHitAreas = measureGraphThumbnailHitAreas(panzoomWrapper.getBoundingClientRect());
+  // При движении указателя используем готовые координаты, не измеряя SVG заново.
+  var hovered = graphThumbnailHitAreas.find(function(area) {
+    var bounds = area.bounds;
+    return event.clientX >= bounds.left && event.clientX <= bounds.right &&
+      event.clientY >= bounds.top && event.clientY <= bounds.bottom;
+  });
+  if (hovered && graphThumbnailPreview && hovered.thumbnail === graphThumbnailPreview.thumbnail) return;
+  clearGraphThumbnailPreview();
+  if (!hovered) return;
+
+  var thumbnail = hovered.thumbnail;
+  var bounds = hovered.bounds;
+  var viewport = panzoomWrapper.getBoundingClientRect();
+  var scale = Math.min(3.5, viewport.width / bounds.width, viewport.height / bounds.height);
+  if (scale <= 1) return;
+
+  var width = bounds.width * scale;
+  var height = bounds.height * scale;
+  var left = clamp(bounds.left - viewport.left + (bounds.width - width) / 2, 0, viewport.width - width);
+  var top = clamp(bounds.top - viewport.top + (bounds.height - height) / 2, 0, viewport.height - height);
+  var pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  var preview = document.createElement("canvas");
+  preview.width = Math.ceil(width * pixelRatio);
+  preview.height = Math.ceil(height * pixelRatio);
+  var context = preview.getContext("2d");
+  if (!context) return;
+
+  // Рисуем уже декодированное изображение. Blob URL панорамы к этому моменту может быть освобождён.
+  var fit = getComputedStyle(thumbnail).objectFit === "cover" ? Math.max : Math.min;
+  var imageScale = fit(preview.width / thumbnail.naturalWidth, preview.height / thumbnail.naturalHeight);
+  var drawWidth = thumbnail.naturalWidth * imageScale;
+  var drawHeight = thumbnail.naturalHeight * imageScale;
+  try {
+    context.drawImage(thumbnail, (preview.width - drawWidth) / 2, (preview.height - drawHeight) / 2, drawWidth, drawHeight);
+  } catch (error) {
+    // Если браузер уже сбросил декодированный кадр, оставляем исходную миниатюру видимой.
+    return;
+  }
+
+  preview.className = "graph-thumbnail-preview";
+  preview.setAttribute("aria-hidden", "true");
+  preview.style.left = left + "px";
+  preview.style.top = top + "px";
+  preview.style.width = width + "px";
+  preview.style.height = height + "px";
+  panzoomWrapper.appendChild(preview);
+  graphThumbnailPreview = { canvas: preview, thumbnail: thumbnail };
+}
+
+if (panzoomWrapper && mermaidGraph && mermaidGraph.classList.contains("graph-webkit-labels")) {
+  // Указатель отслеживается на обёртке, а поздняя загрузка изображения обновляет его область наведения.
+  panzoomWrapper.addEventListener("pointermove", showGraphThumbnailPreview);
+  panzoomWrapper.addEventListener("pointerleave", clearGraphThumbnailPreview);
+  panzoomWrapper.addEventListener("pointerdown", clearGraphThumbnailPreview);
+  mermaidGraph.addEventListener("load", resetGraphThumbnailHoverLayout, true);
+  window.addEventListener("resize", resetGraphThumbnailHoverLayout);
+  window.addEventListener("scroll", resetGraphThumbnailHoverLayout, true);
+}
 
 // Состояние panzoom
 var panzoomState = {
@@ -14758,10 +14862,11 @@ function restorePanzoomWhenGraphReady(stateKey, attempt, renderSequence) {
   });
 }
 
-// Функция обновления трансформации
+// Применяет сдвиг и масштаб графа и убирает превью, привязанное к прежним координатам узла.
 function updatePanzoomTransform() {
   if (!panzoomContent) return;
-  
+  resetGraphThumbnailHoverLayout();
+
   var transform = `translate(${panzoomState.translateX}px, ${panzoomState.translateY}px) scale(${panzoomState.scale})`;
   panzoomContent.style.transform = transform;
   
@@ -14772,7 +14877,9 @@ function updatePanzoomTransform() {
   }
 }
 
+// Сбрасывает трансформацию и область наведения перед заменой SVG.
 function neutralizePanzoomForRender() {
+  resetGraphThumbnailHoverLayout();
   panzoomState.scale = 1;
   panzoomState.translateX = 0;
   panzoomState.translateY = 0;
@@ -15351,6 +15458,8 @@ function renderMermaidGraph(renderSequence) {
   if (!renderQueue.length) return Promise.resolve(false);
 
   function clearMermaidContainer() {
+    // Удалённые узлы не должны оставаться целями наведения после повторного рендера.
+    resetGraphThumbnailHoverLayout();
     while (mermaidGraph.firstChild) {
       mermaidGraph.removeChild(mermaidGraph.firstChild);
     }
