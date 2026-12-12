@@ -1436,6 +1436,8 @@ var graphControls = document.getElementById("graphControls");
 var btnCopyMermaid = document.getElementById("btnCopyMermaid");
 var btnPrintGraph = document.getElementById("btnPrintGraph");
 var graphPrintState = null;
+// В Safari готовые копии принадлежат только открытому графу и не попадают в экранный SVG.
+var graphPrintPreviews = null;
 var btnRefreshGraph = document.getElementById("btnRefreshGraph");
 var mermaidGraph = document.getElementById("mermaidGraph");
 // Safari и WebKit-представления Apple теряют координаты HTML-слоёв внутри SVG foreignObject.
@@ -1473,6 +1475,22 @@ function getGraphImageLoadElapsedSeconds() {
   return Math.max(0, (Date.now() - graphImageLoadProgressState.startedAt) / 1000);
 }
 
+// В WebKit готовим миниатюры до включения кнопки, чтобы открыть печать прямо из клика.
+function graphPrintImagesReady() {
+  if (!mermaidGraph.classList.contains("graph-webkit-labels")) return true;
+  if (graphPrintPreviews) return graphPrintPreviews.copies !== null;
+
+  var preparation = { copies: null };
+  graphPrintPreviews = preparation;
+  // При смене вкладки результат старого SVG не должен разблокировать новую кнопку.
+  prepareGraphPrintPanoramas(mermaidGraph).then(function onPrintImagesReady(copies) {
+    if (graphPrintPreviews !== preparation) return;
+    preparation.copies = copies;
+    updateGraphImageLoadProgress();
+  });
+  return false;
+}
+
 // Разрешает печать только по завершении раскладки и загрузки всех зарегистрированных изображений.
 function updateGraphImageLoadProgress() {
   if (!elGraphLoadProgress || !elGraphLoadProgressBar || !elGraphLoadProgressText || !elGraphLoadProgressLabel) return;
@@ -1482,7 +1500,10 @@ function updateGraphImageLoadProgress() {
   if (progress.phase === "loading" && progress.registrationComplete && progress.completed >= progress.total) {
     progress.phase = "complete";
   }
-  if (btnPrintGraph) btnPrintGraph.disabled = !isGraphView || !progress.layoutReady || progress.phase !== "complete";
+  if (btnPrintGraph) {
+    btnPrintGraph.disabled = !isGraphView || !progress.layoutReady || progress.phase !== "complete" ||
+      progress.renderSequence !== graphRenderSequence || !graphPrintImagesReady();
+  }
   var shouldShow = isGraphView && progress.phase !== "idle";
   elGraphLoadProgress.classList.toggle("hidden", !shouldShow);
   if (!shouldShow) return;
@@ -1530,7 +1551,7 @@ function updateGraphImageLoadProgress() {
 // Показывает неопределённый этап подготовки SVG до того, как известен набор безопасных изображений графа.
 function prepareGraphImageLoadProgress(renderSequence) {
   // При повторной отрисовке прежний SVG и его настройки печати больше не нужны.
-  finishGraphPrint();
+  discardGraphPrint();
   graphImageLoadProgressState.generation++;
   graphImageLoadProgressState.renderSequence = renderSequence;
   graphImageLoadProgressState.phase = "preparing";
@@ -1666,16 +1687,16 @@ if (btnCopyMermaid) {
 
 // В PDF Safari холст внутри foreignObject может остаться пустым. Печатаем готовые PNG
 // через обычные img, чтобы не встраивать многомегапиксельные оригиналы панорам.
-async function prepareGraphPrintPanoramas(svg) {
-  var images = svg.querySelectorAll("img.bg360-graph-thumbnail");
-  if (!images.length) return;
+async function prepareGraphPrintPanoramas(root) {
+  var images = root.querySelectorAll("img.bg360-graph-thumbnail");
+  if (!images.length) return [];
   var canvas = document.createElement("canvas");
   var context = canvas.getContext("2d");
-  if (!context) return;
-  var pending = [];
-  try {
-    for (var image of images) {
-      if (!image.complete || !image.naturalWidth) continue;
+  if (!context) return [];
+  var copies = [];
+  for (var image of images) {
+    if (!image.complete || !image.naturalWidth) continue;
+    try {
       canvas.width = Math.min(512, image.naturalWidth);
       canvas.height = Math.max(1, Math.round(canvas.width * image.naturalHeight / image.naturalWidth));
       context.imageSmoothingQuality = "high";
@@ -1684,14 +1705,35 @@ async function prepareGraphPrintPanoramas(svg) {
       preview.className = image.className + " graph-print-panorama";
       preview.setAttribute("aria-hidden", "true");
       preview.src = canvas.toDataURL("image/png");
-      image.parentNode.insertBefore(preview, image);
-      pending.push(preview.decode());
+      copies.push({ image: image, preview: preview });
+    } catch (error) {
+      // Если чтение холста запрещено, для этой панорамы оставляем исходный img.
+      console.warn("Не удалось уменьшить панораму для печати", error);
     }
-  } finally {
-    canvas.width = canvas.height = 0;
   }
-  // К моменту вызова window.print() все копии должны быть декодированы даже в скрытых узлах.
-  await Promise.all(pending);
+  canvas.width = canvas.height = 0;
+  // Декодируем вне SVG. Для каждой копии отдельно отмечаем успешное завершение.
+  var pending = Promise.allSettled(copies.map(async function decodePrintImage(copy) {
+    await copy.preview.decode();
+    copy.ready = true;
+  }));
+  var timer;
+  // Зависший декодер не должен блокировать всю печать. Для таких копий остаются оригиналы.
+  var deadline = new Promise(function limitPrintWait(resolve) {
+    timer = setTimeout(resolve, 5000);
+  });
+  await Promise.race([pending, deadline]);
+  clearTimeout(timer);
+  // Неготовые копии не должны скрывать загруженные изображения.
+  return copies.filter(function isPrintImageReady(copy) {
+    return copy.ready && copy.preview.naturalWidth;
+  });
+}
+
+// При закрытии или обновлении графа освобождаем и подготовленные, и уже вставленные копии.
+function discardGraphPrint() {
+  graphPrintPreviews = null;
+  finishGraphPrint();
 }
 
 // После сохранения или отмены убираем печатные копии, сохраняя исходные img и положение графа.
@@ -1725,9 +1767,13 @@ async function printGraphPdf() {
   var job = { svg: svg, style: style, title: document.title };
   graphPrintState = job;
   try {
-    await prepareGraphPrintPanoramas(svg);
+    // В ветке Safari нет await между пользовательским нажатием и window.print().
+    var copies = graphPrintPreviews ? graphPrintPreviews.copies : await prepareGraphPrintPanoramas(svg);
     // Пока декодировались PNG, пользователь мог закрыть граф или начать новую печать.
     if (graphPrintState !== job) return;
+    for (var copy of copies) {
+      copy.image.parentNode.insertBefore(copy.preview, copy.image);
+    }
     document.head.appendChild(style);
     document.documentElement.classList.add("printing-graph");
     document.title = currentStatsView === "graph-resources" ? "graph-resources" : "graph-full";
@@ -1797,7 +1843,7 @@ function setStatsView(view) {
   if (!isGraphView) {
     // При уходе с графа отменяем незавершённые Mermaid-render/restore, чтобы они не меняли скрытый DOM.
     graphRenderSequence++;
-    finishGraphPrint();
+    discardGraphPrint();
     clearGraphThumbnailPreview();
   }
 
@@ -10158,7 +10204,7 @@ function showSettingsPanel() {
   if (elStatsPanel && !elStatsPanel.classList.contains("hidden")) {
     // Окно статистики скрывается без setStatsView, поэтому отдельно отменяем отложенный рендер графа.
     graphRenderSequence++;
-    finishGraphPrint();
+    discardGraphPrint();
     elStatsPanel.classList.add("hidden");
     statsPanelReturnFocus = null;
   }
@@ -10229,7 +10275,7 @@ function hideStatsPanel() {
   statsPanelReturnFocus = null;
   // Закрытие панели не меняет currentStatsView, но все отложенные операции графа уже неактуальны.
   graphRenderSequence++;
-  finishGraphPrint();
+  discardGraphPrint();
   clearGraphThumbnailPreview();
   elStatsPanel.classList.add("hidden");
   tryResumeNovelAfterStatsClose("hideStatsPanel");

@@ -37,6 +37,7 @@ jobs:
           node dev/scripts/safari-pdf/prepare.mjs "$RUNNER_TEMP/graphs" "$VIEW"
 
       - name: Save graph through the Safari print dialog
+        id: print_graph
         shell: bash
         timeout-minutes: 5
         run: |
@@ -58,7 +59,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/graphs/graph-${{ matrix.view }}.pdf
           archive: false
-          if-no-files-found: error
+          # Если панель не открылась, причина уже есть в журнале шага печати.
+          if-no-files-found: ${{ steps.print_graph.outcome == 'success' && 'error' || 'ignore' }}
           retention-days: 14
 
       - name: Page preview and print log

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
@@ -289,28 +290,117 @@ test('PDF обоих графов с локальными миниатюрами
   }
 });
 
+// Повторяем запуск с диска и системный пробел из GitHub Actions. Подменяем только сам диалог.
+test('запуск печати PDF клавишей пробела в проверке Safari', async function({ page, browserName }) {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // Порядок событий показывает, сохранился ли вызов печати внутри обработчика кнопки.
+  await page.addInitScript(function recordPrintOrder() {
+    window.printOrder = [];
+    // События остальных кнопок подготовки графа не относятся к печати.
+    window.addEventListener('click', function beginClick(event) {
+      if (event.target.id === 'btnPrintGraph') window.printOrder.push('click');
+    }, true);
+    // На этапе всплытия синхронные обработчики кнопки уже отработали.
+    window.addEventListener('click', function endClick(event) {
+      if (event.target.id === 'btnPrintGraph') window.printOrder.push('end');
+    });
+    // Реальное окно и PDF проверяет macOS, здесь фиксируем момент открытия.
+    window.print = function observePrint() { window.printOrder.push('print'); };
+  });
+  for (const view of ['full', 'resources']) {
+    // Собираем тот же проект, который готовит задание macOS, в отдельном временном каталоге.
+    const directory = path.join(fixtureRoot, 'safari-' + view);
+    execFileSync(process.execPath, [path.join(repositoryRoot, 'dev/scripts/safari-pdf/prepare.mjs'), directory, view]);
+    await page.goto(pathToFileURL(path.join(directory, view, 'index.html')).href);
+    await expect(page).toHaveTitle('VNV-ready-' + view);
+    await expect(page.locator('#btnPrintGraph')).toBeFocused();
+    // Проверяем и обычную активацию, и потерю фокуса после сигнала готовности.
+    if (view === 'resources') await page.locator('#zoomInBtn').focus();
+    await page.keyboard.press('Space');
+    await expect(page).toHaveTitle('graph-' + view);
+    // Каждый запуск должен открыть ровно один диалог, в WebKit — до завершения клика.
+    const order = await page.evaluate(function readOrder() { return window.printOrder; });
+    expect(order).toHaveLength(3);
+    expect(order).toContain('print');
+    if (browserName === 'webkit') expect(order).toEqual(['click', 'print', 'end']);
+    await page.emulateMedia({ media: 'print' });
+    await expectGraphMarkers(page, view === 'full' ? 'Full' : 'Resources', 'печать с клавиатуры');
+    await page.emulateMedia({ media: 'screen' });
+    // Имитируем закрытие окна для проверки диагностического заголовка.
+    await page.evaluate(function closeDialog() { window.dispatchEvent(new Event('afterprint')); });
+    await expect(page).toHaveTitle('VNV-afterprint-' + view);
+  }
+});
+
+// При сбое декодирования одной PNG остальные миниатюры по-прежнему должны печататься.
+test('печать PDF с оригиналом панорамы при ошибке печатной копии', async function({ page }) {
+  await writeGraphPdfFixture(fixtureRoot);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(fixtureUrl('file'));
+  await expect(page.locator('#textBox')).toHaveText('Открытие графа');
+  // Отказываем только первой уменьшенной копии, оставляя исправными обе исходные панорамы.
+  await page.evaluate(function failFirstPreview() {
+    const decode = HTMLImageElement.prototype.decode;
+    let failed = false;
+    // Имитируем отказ декодера для одного изображения.
+    HTMLImageElement.prototype.decode = async function decodePreview() {
+      if (!failed && this.classList.contains('graph-print-panorama')) {
+        failed = true;
+        throw new Error('Ошибка декодирования тестовой копии');
+      }
+      return decode.call(this);
+    };
+    // Отмечаем, что печать состоялась и при частичной ошибке.
+    window.print = function markPrint() { window.printStarted = true; };
+  });
+  await page.locator('#btnStats').click();
+  await page.locator('#btnShowFullGraph').click();
+  await page.locator('#btnPrintGraph').click();
+  // Дожидаемся штатного вызова печати, затем сверяем пиксели обеих панорам.
+  await page.waitForFunction(function didPrint() { return window.printStarted; });
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('#mermaidGraph img.graph-print-panorama')).toHaveCount(1);
+  await expectGraphMarkers(page, 'Full', 'отказ одной копии');
+});
+
 // Уход со вкладки во время декодирования не должен открывать печать поверх текстовой статистики.
-test('отмена подготовки PDF при закрытии графа', async function({ page }) {
+test('отмена подготовки PDF при закрытии графа', async function({ page, browserName }) {
   await writeGraphPdfFixture(fixtureRoot);
   await page.goto(fixtureUrl('file'));
   await expect(page.locator('#textBox')).toHaveText('Открытие графа');
   await page.locator('#btnStats').click();
-  await page.locator('#btnShowResourcesGraph').click();
-  await expect(page.locator('#btnPrintGraph')).toBeEnabled();
   const title = await page.title();
-  // Выполняем оба клика в одной задаче, до завершения декодирования.
-  const calls = await page.evaluate(async function cancelPrint() {
-    let printed = 0;
+  // Удерживаем только печатную копию, не задерживая загрузку самого графа.
+  await page.evaluate(function pausePrintImage() {
+    window.printCalls = 0;
     // Учитываем даже запоздавший вызов системного диалога.
-    window.print = function countPrint() { printed++; };
-    document.getElementById('btnPrintGraph').click();
-    const copy = document.querySelector('#mermaidGraph img.graph-print-panorama');
-    document.getElementById('btnShowText').click();
-    await copy.decode();
+    window.print = function countPrint() { window.printCalls++; };
+    const decode = HTMLImageElement.prototype.decode;
+    // Позволяем закрыть граф между декодированием и передачей картинки движку.
+    HTMLImageElement.prototype.decode = async function holdPreview() {
+      await decode.call(this);
+      if (this.classList.contains('graph-print-panorama')) {
+        // Тест сам разрешит продолжение после смены вкладки.
+        await new Promise(function waitForClose(resolve) { window.resumePreview = resolve; });
+      }
+    };
+  });
+  await page.locator('#btnShowResourcesGraph').click();
+  const button = page.locator('#btnPrintGraph');
+  // В WebKit подготовка идёт до разрешения печати, в остальных браузерах — после нажатия.
+  if (browserName !== 'webkit') await button.click();
+  // Приостанавливаем проверку до первого запроса на декодирование печатной копии.
+  await page.waitForFunction(function previewIsPending() { return Boolean(window.resumePreview); });
+  if (browserName === 'webkit') await expect(button).toBeDisabled();
+  await page.locator('#btnShowText').click();
+  // Даём завершиться цепочке промисов старого графа.
+  const calls = await page.evaluate(async function resumeAfterClose() {
+    window.resumePreview();
     await new Promise(requestAnimationFrame);
-    return printed;
+    return window.printCalls;
   });
   expect(calls).toBe(0);
+  await expect(button).toBeDisabled();
   await expect(page).toHaveTitle(title);
   await expect(page.locator('style[media="print"], .graph-print-panorama, html.printing-graph')).toHaveCount(0);
 });
