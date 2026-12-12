@@ -28,15 +28,15 @@ async function writeFixture(relativePath, source) {
   await writeFile(path.join(fixtureRoot, relativePath), source.replace(/\r?\n/g, '\r\n'), 'utf8');
 }
 
-// Создаёт валидный CSS-пакет для выбранного качества и тестового изображения.
-function createPanoramaCss(quality, dataUrl = panoramaData) {
+// Размеры пакета совпадают с тестовым изображением, включая крупную панораму для печати.
+function createPanoramaCss(quality, dataUrl = panoramaData, width = 1, height = 1) {
   return [
     '#vn360-pack {',
     '  --vn360-schema: "vn360-css-pack-v1";',
     `  --vn360-mode: "${quality}";`,
     '  --vn360-mime: "image/png";',
-    '  --vn360-width: "1";',
-    '  --vn360-height: "1";',
+    `  --vn360-width: "${width}";`,
+    `  --vn360-height: "${height}";`,
     `  --vn360-size: "${Buffer.from(dataUrl.split(',')[1], 'base64').length}";`,
     '  --vn360-quality: "1";',
     '  --vn360-chunk-count: "1";',
@@ -187,38 +187,86 @@ async function readLocalMediaObservations(page) {
   });
 }
 
-// Читает пиксель готовой страницы, не прокручивая граф и не меняя положение его узлов.
-async function readGraphPixel(page, locator, verticalRatio) {
-  const bounds = await locator.boundingBox();
+// Положение пикселя задаётся относительно рамки, чтобы обнаружить сдвиг вложенного рисунка.
+function graphPixelAt(screenshot, bounds, horizontalRatio, verticalRatio) {
   if (!bounds) return [];
-  const screenshot = PNG.sync.read(await page.screenshot({ animations: 'disabled', scale: 'css' }));
-  const x = Math.floor(bounds.x + bounds.width / 2);
+  const x = Math.floor(bounds.x + bounds.width * horizontalRatio);
   const y = Math.floor(bounds.y + bounds.height * verticalRatio);
   if (x < 0 || y < 0 || x >= screenshot.width || y >= screenshot.height) return [];
   const index = (y * screenshot.width + x) * 4;
   return Array.from(screenshot.data.subarray(index, index + 4));
 }
 
+// Читает пиксель готовой страницы, не прокручивая граф и не меняя положение его узлов.
+async function readGraphPixel(page, locator, verticalRatio) {
+  const bounds = await locator.boundingBox();
+  const screenshot = PNG.sync.read(await page.screenshot({ animations: 'disabled', scale: 'css' }));
+  return graphPixelAt(screenshot, bounds, 0.5, verticalRatio);
+}
+
+const markerCenter = [40, 100, 220, 255];
+const flatColor = [6, 165, 117, 255];
+const panoramaColor = [32, 195, 220, 255];
+const portraitColor = [141, 63, 224, 255];
+const coverColor = [242, 112, 29, 255];
+
+// Синяя метка отличает центр изображения от однотонного края, видимого при обрезке в WebKit.
+function createGraphMarkerPng(width, height, color) {
+  const image = new PNG({ width, height });
+  image.data.fill(Buffer.from(color));
+  const radius = Math.floor(Math.min(width, height) / 8);
+  const center = Buffer.from(markerCenter);
+  for (let y = height / 2 - radius; y < height / 2 + radius; y++) {
+    const offset = (y * width + width / 2) * 4;
+    image.data.fill(center, offset - radius * 4, offset + radius * 4);
+  }
+  return PNG.sync.write(image);
+}
+
+// Сверяет все рамки на одном снимке. Координаты самих img в WebKit могут быть верны даже при ошибке отрисовки.
+async function expectGraphMarkers(page, view, phase) {
+  const frames = [
+    ['.bgw:not(.bg360w)', flatColor],
+    ['.bg360w', panoramaColor],
+    ['.cew', portraitColor],
+    ['.game-card-image-wrap', coverColor]
+  ];
+  if (view === 'Full') {
+    frames.push(['.scene-bg-frame:not(.scene-bg360-frame)', flatColor], ['.scene-bg360-frame', panoramaColor]);
+  }
+  const screenshot = PNG.sync.read(await page.screenshot({ animations: 'disabled', scale: 'css' }));
+  for (const [selector, color] of frames) {
+    const bounds = await page.locator('#mermaidGraph ' + selector).boundingBox();
+    const label = `${view} / ${phase} / ${selector}`;
+    expect.soft(graphPixelAt(screenshot, bounds, 0.5, 0.5), label + ' центр').toEqual(markerCenter);
+    // Проверяем четыре участка вокруг метки в стороне от скруглений и счётчика.
+    for (const [x, y] of [[0.26, 0.26], [0.74, 0.26], [0.26, 0.68], [0.74, 0.68]]) {
+      expect.soft(graphPixelAt(screenshot, bounds, x, y), `${label} (${x}, ${y})`).toEqual(color);
+    }
+  }
+}
+
 // Проверяет обе вкладки подряд, чтобы после печати не оставались настройки предыдущего графа.
 test('PDF обоих графов с локальными миниатюрами и восстановлением масштаба', async function({ page, browserName }) {
   const story = [
     '[meta]', 'lang = ru', 'startScene = intro', 'mode = debug', 'autosave = false', 'transition = none',
-    '[bg]', 'flat file=assets/flat.png', 'pano file=assets/360/print-360.css 360 quality=normal',
-    '[char]', 'anna emotion=neutral file=assets/portrait.png name="Анна"',
+    '[bg]', 'flat file=assets/print-flat.png', 'pano file=assets/360/print-360.css 360 quality=normal',
+    '[char]', 'anna emotion=neutral file=assets/print-portrait.png name="Анна"',
     '[game]', 'demo file=assets/games/demo.html cover=assets/games/demo.jpg title="Игра"',
     '[scene]', 'scene intro', '"Открытие графа"', 'goto first',
     'scene first', 'bg flat', 'show anna neutral', '"Портрет"', 'goto second',
     'scene second', 'bg pano', '"Панорама"'
   ].join('\n');
   await writeFixture('story.js', `window.STORY_TEXT = ${JSON.stringify(story)};\n`);
-  // Миниатюра крупной панорамы должна попасть в PDF без встраивания оригинала.
-  const pano = new PNG({ width: 1024, height: 512 });
-  pano.data.fill(Buffer.from([40, 100, 220, 255]));
-  const pack = createPanoramaCss('normal', 'data:image/png;base64,' + PNG.sync.write(pano).toString('base64'));
-  await writeFixture('assets/360/print-360.css', pack.replace('width: "1"', 'width: "1024"').replace('height: "1"', 'height: "512"'));
-  // Реальный WebP размером 2×3 лежит рядом с игрой, а в сценарии остался старый путь к JPG.
+  await writeFile(path.join(fixtureRoot, 'assets/print-flat.png'), createGraphMarkerPng(320, 512, flatColor));
+  await writeFile(path.join(fixtureRoot, 'assets/print-portrait.png'), createGraphMarkerPng(256, 384, portraitColor));
+  // Крупная панорама проверяет и исходный img на экране, и уменьшенный canvas для печати.
+  const pano = createGraphMarkerPng(1024, 512, panoramaColor);
+  const pack = createPanoramaCss('normal', 'data:image/png;base64,' + pano.toString('base64'), 1024, 512);
+  await writeFixture('assets/360/print-360.css', pack);
+  // WebP без потерь, 32×48, с синей меткой 8×8 на оранжевом фоне. В сценарии остался путь к JPG.
   await mkdir(path.join(fixtureRoot, 'assets/games'), { recursive: true });
-  const cover = 'UklGRjoAAABXRUJQVlA4IC4AAADQAQCdASoCAAMAAUAmJaACdLoB+AADsAD+82mX/mwIGaH0wf+mkeNI8aR8poAA';
+  const cover = 'UklGRjwAAABXRUJQVlA4TDAAAAAvH8ALAA9wBrKjKD+Ie/6jBYoZSYIQxt9yDOq9B0BE/+cBAAAAAAAAAAAAQDrzrwk=';
   await writeFile(path.join(fixtureRoot, 'assets/games/demo.webp'), Buffer.from(cover, 'base64'));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(fixtureUrl('file'));
@@ -239,6 +287,7 @@ test('PDF обоих графов с локальными миниатюрами
     await expect(button).toHaveText(/Сохранить в PDF/);
     await expect(button).toBeEnabled();
     await expect(page.locator('#mermaidGraph .game-thumbnail')).toHaveAttribute('src', /demo\.webp$/);
+    await expectGraphMarkers(page, view, 'экран');
     await page.locator('#zoomInBtn').click();
     const zoom = await page.locator('#zoomLevel').textContent();
     await button.click();
@@ -249,9 +298,7 @@ test('PDF обоих графов с локальными миниатюрами
     await expect(page.locator('#mermaidGraph canvas.graph-print-panorama').first()).toBeVisible();
     await expect(page.locator('#mermaidGraph img.bg360-graph-thumbnail').first()).toBeHidden();
     await expect(page.locator('#mermaidGraph .game-thumbnail')).toBeVisible();
-    // Проверяем цвет в центре рамки, поскольку в WebKit слой изображения может сместиться внутри SVG.
-    const frame = page.locator(view === 'Full' ? '#mermaidGraph .scene-bg360-frame' : '#mermaidGraph .bg360w').first();
-    expect(await readGraphPixel(page, frame, 0.5)).toEqual([40, 100, 220, 255]);
+    await expectGraphMarkers(page, view, 'печать');
     // Печатная область совпадает с листом, даже когда на экране граф увеличен.
     const print = await page.evaluate(function readPrintLayout() {
       const rect = document.querySelector('#mermaidGraph > svg').getBoundingClientRect();

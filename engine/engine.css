@@ -3283,6 +3283,13 @@ body {
   box-shadow: 0 4px 16px rgba(0,0,0,0.35);
 }
 
+/* В WebKit обычный блок может оставлять миниатюре исходную высоту файла.
+   Ячейка сетки ограничивает рамкой и экранный img, и canvas панорамы при печати. */
+#mermaidGraph.graph-webkit-labels .scene-bg-frame {
+  display: grid !important;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
 /* Одна ячейка накладывает счётчик на рисунок без отдельного слоя.
    В ней WebKit также ограничивает высоту обложки рамкой, а не исходной высотой файла. */
 #mermaidGraph.graph-webkit-labels .cew,
