@@ -4,10 +4,10 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { PNG } from 'playwright-core/lib/utilsBundle';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createPanoramaCss, writeGraphPdfFixture, markerCenter, flatColor, panoramaColor, portraitColor, coverColor } from './fixtures/graph-pdf.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const fixtureParent = path.join(repositoryRoot, 'dev/.playwright/local-media');
-const panoramaData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const greenPixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+O8EAAJEAULD4Cs8AAAAAElFTkSuQmCC';
 let fixtureRoot;
 let server;
@@ -26,24 +26,6 @@ test.use({
 // Записывает синтетические файлы с обязательными для проекта окончаниями CRLF.
 async function writeFixture(relativePath, source) {
   await writeFile(path.join(fixtureRoot, relativePath), source.replace(/\r?\n/g, '\r\n'), 'utf8');
-}
-
-// Размеры пакета совпадают с тестовым изображением, включая крупную панораму для печати.
-function createPanoramaCss(quality, dataUrl = panoramaData, width = 1, height = 1) {
-  return [
-    '#vn360-pack {',
-    '  --vn360-schema: "vn360-css-pack-v1";',
-    `  --vn360-mode: "${quality}";`,
-    '  --vn360-mime: "image/png";',
-    `  --vn360-width: "${width}";`,
-    `  --vn360-height: "${height}";`,
-    `  --vn360-size: "${Buffer.from(dataUrl.split(',')[1], 'base64').length}";`,
-    '  --vn360-quality: "1";',
-    '  --vn360-chunk-count: "1";',
-    `  --vn360-data-0: "${dataUrl}";`,
-    '}',
-    ''
-  ].join('\n');
 }
 
 // Использует настоящий сценарный поток для перехода между двумя CSS-панорамами и перезапуска.
@@ -204,25 +186,6 @@ async function readGraphPixel(page, locator, verticalRatio) {
   return graphPixelAt(screenshot, bounds, 0.5, verticalRatio);
 }
 
-const markerCenter = [40, 100, 220, 255];
-const flatColor = [6, 165, 117, 255];
-const panoramaColor = [32, 195, 220, 255];
-const portraitColor = [141, 63, 224, 255];
-const coverColor = [242, 112, 29, 255];
-
-// Синяя метка отличает центр изображения от однотонного края, видимого при обрезке в WebKit.
-function createGraphMarkerPng(width, height, color) {
-  const image = new PNG({ width, height });
-  image.data.fill(Buffer.from(color));
-  const radius = Math.floor(Math.min(width, height) / 8);
-  const center = Buffer.from(markerCenter);
-  for (let y = height / 2 - radius; y < height / 2 + radius; y++) {
-    const offset = (y * width + width / 2) * 4;
-    image.data.fill(center, offset - radius * 4, offset + radius * 4);
-  }
-  return PNG.sync.write(image);
-}
-
 // Сверяет все рамки на одном снимке. Координаты самих img в WebKit могут быть верны даже при ошибке отрисовки.
 async function expectGraphMarkers(page, view, phase) {
   const frames = [
@@ -248,26 +211,7 @@ async function expectGraphMarkers(page, view, phase) {
 
 // Проверяет обе вкладки подряд, чтобы после печати не оставались настройки предыдущего графа.
 test('PDF обоих графов с локальными миниатюрами и восстановлением масштаба', async function({ page, browserName }) {
-  const story = [
-    '[meta]', 'lang = ru', 'startScene = intro', 'mode = debug', 'autosave = false', 'transition = none',
-    '[bg]', 'flat file=assets/print-flat.png', 'pano file=assets/360/print-360.css 360 quality=normal',
-    '[char]', 'anna emotion=neutral file=assets/print-portrait.png name="Анна"',
-    '[game]', 'demo file=assets/games/demo.html cover=assets/games/demo.jpg title="Игра"',
-    '[scene]', 'scene intro', '"Открытие графа"', 'goto first',
-    'scene first', 'bg flat', 'show anna neutral', '"Портрет"', 'goto second',
-    'scene second', 'bg pano', '"Панорама"'
-  ].join('\n');
-  await writeFixture('story.js', `window.STORY_TEXT = ${JSON.stringify(story)};\n`);
-  await writeFile(path.join(fixtureRoot, 'assets/print-flat.png'), createGraphMarkerPng(320, 512, flatColor));
-  await writeFile(path.join(fixtureRoot, 'assets/print-portrait.png'), createGraphMarkerPng(256, 384, portraitColor));
-  // Крупная панорама проверяет и исходный img на экране, и уменьшенный canvas для печати.
-  const pano = createGraphMarkerPng(1024, 512, panoramaColor);
-  const pack = createPanoramaCss('normal', 'data:image/png;base64,' + pano.toString('base64'), 1024, 512);
-  await writeFixture('assets/360/print-360.css', pack);
-  // WebP без потерь, 32×48, с синей меткой 8×8 на оранжевом фоне. В сценарии остался путь к JPG.
-  await mkdir(path.join(fixtureRoot, 'assets/games'), { recursive: true });
-  const cover = 'UklGRjwAAABXRUJQVlA4TDAAAAAvH8ALAA9wBrKjKD+Ie/6jBYoZSYIQxt9yDOq9B0BE/+cBAAAAAAAAAAAAQDrzrwk=';
-  await writeFile(path.join(fixtureRoot, 'assets/games/demo.webp'), Buffer.from(cover, 'base64'));
+  await writeGraphPdfFixture(fixtureRoot);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(fixtureUrl('file'));
   await expect(page.locator('#textBox')).toHaveText('Открытие графа');

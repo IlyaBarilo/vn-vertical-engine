@@ -1,0 +1,73 @@
+name: Safari Graph PDFs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  safari:
+    name: Safari PDF / ${{ matrix.view }}
+    runs-on: macos-15
+    timeout-minutes: 10
+    # Для каждого графа нужен свой графический сеанс. Сбой одного диалога не отменяет второй.
+    strategy:
+      fail-fast: false
+      matrix:
+        view: [full, resources]
+    env:
+      VIEW: ${{ matrix.view }}
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # Из тестовых зависимостей используем кодек PNG. Браузер установлен в самой macOS.
+      - name: Prepare local test story
+        run: |
+          npm ci --prefix dev --ignore-scripts --no-audit --no-fund
+          node dev/scripts/safari-pdf/prepare.mjs "$RUNNER_TEMP/graphs" "$VIEW"
+
+      - name: Save graph through the Safari print dialog
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          set -eo pipefail
+          sw_vers
+          /usr/bin/safaridriver --version
+          swiftc dev/scripts/safari-pdf/print.swift -o "$RUNNER_TEMP/print-graph"
+          open -b com.apple.Safari "$RUNNER_TEMP/graphs/$VIEW/index.html"
+          "$RUNNER_TEMP/print-graph" "$VIEW" "$RUNNER_TEMP/graphs" 2>&1 | tee "$RUNNER_TEMP/graphs/print.log"
+
+      # Анализируем растровую копию уже сохранённой страницы, а не снимок окна Safari.
+      - name: Check thumbnail positions in the saved page
+        run: node dev/scripts/safari-pdf/verify.mjs "$VIEW" "$RUNNER_TEMP/graphs/graph-$VIEW.png"
+
+      # Даже при ошибке проверки меток отдаём исходный PDF для разбора дефекта.
+      - name: Downloadable Safari PDF
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/graphs/graph-${{ matrix.view }}.pdf
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Page preview and print log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: safari-check-${{ matrix.view }}
+          path: |
+            ${{ runner.temp }}/graphs/graph-${{ matrix.view }}.png
+            ${{ runner.temp }}/graphs/print.log
+          if-no-files-found: warn
+          retention-days: 14
