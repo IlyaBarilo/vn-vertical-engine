@@ -15105,6 +15105,7 @@ function updatePanzoomPinch() {
   updatePanzoomTransform();
 }
 
+// Подключает управление графом без сброса масштаба. Размер готового SVG учитывает restorePanzoomWhenGraphReady.
 function initPanzoom() {
   if (!panzoomWrapper || !panzoomContent) return;
 
@@ -15269,8 +15270,6 @@ function initPanzoom() {
       resetPanzoom();
     });
   }
-
-  resetPanzoom();
 }
 
 // options.scope: "full" | "resources" (см. buildMermaidGraph). forceFull — не переходить в compact.
@@ -15603,10 +15602,8 @@ function forceRedraw(element) {
   }
 }
 
-// Инициализация panzoom при загрузке
-setTimeout(function() {
-    initPanzoom();
-}, 500);
+// Элементы управления уже доступны. Отложенный сброс мог изменить масштаб между замерами подписей Mermaid.
+initPanzoom();
 
 
 

@@ -109,6 +109,11 @@ test.beforeAll(async function prepareLocalMediaFixture() {
     }
   }
   await writeFile(path.join(fixtureRoot, 'assets/flat.png'), Buffer.from(greenPixel, 'base64'));
+  // Верхняя полоса отличает целую обложку от увеличенного фрагмента её середины.
+  const portrait = new PNG({ width: 256, height: 384 });
+  portrait.data.fill(Buffer.from([40, 100, 220, 255]));
+  portrait.data.fill(Buffer.from([255, 190, 40, 255]), 0, portrait.width * 128 * 4);
+  await writeFile(path.join(fixtureRoot, 'assets/portrait.png'), PNG.sync.write(portrait));
   await writeFixture('assets/360/graph-360.css', createPanoramaCss('normal', `data:image/png;base64,${greenPixel}`));
   server = createServer(function handleFixtureRequest(request, response) {
     // Ошибка служебного запроса завершает только его ответ.
@@ -245,6 +250,52 @@ for (const protocol of ['file', 'http']) {
     }
     await expect(page.locator('iframe[data-bg360-css-pack-loader]')).toHaveCount(0);
   });
+
+  for (const view of ['Full', 'Resources']) {
+    // Проверяет отрисовку внутри рамок, даже когда WebKit сообщает верные координаты смещённых слоёв.
+    test(`портреты и обложки в узлах графа: ${view}, ${protocol}`, async function({ page, browserName }) {
+      const story = [
+        '[meta]', 'startScene = intro', 'mode = debug', 'autosave = false', 'transition = none',
+        '[bg]', 'flat file=assets/flat.png',
+        '[char]', 'anna emotion=neutral file=assets/portrait.png name="Анна"', 'anna emotion=smile file=assets/portrait.png',
+        '[game]', 'demo file=assets/game.html cover=assets/portrait.png title="Игра"',
+        '[scene]', 'scene intro', '"Открытие графа"', 'bg flat', 'show anna neutral', '"Портрет"'
+      ].join('\n');
+      await writeFixture('story.js', `window.STORY_TEXT = ${JSON.stringify(story)};\n`);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto(fixtureUrl(protocol));
+      await expect(page.locator('#textBox')).toHaveText('Открытие графа');
+      await page.locator('#btnStats').click();
+      await page.locator(`#btnShow${view}Graph`).click();
+      await expect(page.locator('#graphLoadProgressText')).toHaveText('Graph images loaded');
+
+      const frame = page.locator('#mermaidGraph .cew').first();
+      const cover = page.locator('#mermaidGraph .game-card-image-wrap');
+      // Дожидается центрирования графа и проверяет портрет в ячейке персонажа.
+      await expect.poll(async function readPortraitPixel() {
+        return readGraphPixel(page, frame, 0.5);
+      }).toEqual([40, 100, 220, 255]);
+      expect(await readGraphPixel(page, cover, 0.2)).toEqual([255, 190, 40, 255]);
+      const portrait = await frame.locator('img').boundingBox();
+      const counter = await frame.locator('.cec').boundingBox();
+      expect(counter.y + counter.height).toBeLessThanOrEqual(portrait.y + portrait.height);
+      expect(counter.x + counter.width).toBeLessThanOrEqual(portrait.x + portrait.width);
+
+      if (browserName === 'webkit') {
+        // Наведение увеличивает рисунок в отдельном слое без перемещения ячейки графа.
+        const bounds = await frame.boundingBox();
+        await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+        const preview = page.locator('#panzoomWrapper > canvas.graph-thumbnail-preview');
+        await expect(preview).toBeVisible();
+        expect((await preview.boundingBox()).width).toBeGreaterThan(bounds.width * 2);
+        expect(await readGraphPixel(page, preview, 0.5)).toEqual([40, 100, 220, 255]);
+        await page.mouse.move(2, 2);
+        await expect(preview).toHaveCount(0);
+        expect(await frame.boundingBox()).toEqual(bounds);
+        expect(await readGraphPixel(page, frame, 0.5)).toEqual([40, 100, 220, 255]);
+      }
+    });
+  }
 
   for (const quality of ['normal', 'mobile']) {
     // Проверяет оба качества, смену фона, повторный старт и F5 с фактической загрузкой CSS.

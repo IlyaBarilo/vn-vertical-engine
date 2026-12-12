@@ -3193,11 +3193,12 @@ body {
   z-index: 3 !important;
 }
 
-/* WebKit рисует позиционированные и трансформированные HTML-слои мимо узлов SVG.
-   Увеличенная миниатюра выводится отдельным слоем поверх графа. */
+/* В WebKit даже статичный элемент сетки с числовым z-index может отрисоваться в начале SVG.
+   Внутри foreignObject порядок задаёт разметка, а увеличение рисуется поверх графа отдельно. */
 #mermaidGraph.graph-webkit-labels foreignObject * {
   position: static !important;
   transform: none !important;
+  z-index: auto !important;
 }
 
 #mermaidGraph.graph-webkit-labels foreignObject .scene-bg-frame,
@@ -3216,9 +3217,11 @@ body {
   box-shadow: 0 4px 16px rgba(0,0,0,0.35);
 }
 
-/* CSS Grid накладывает счетчики на миниатюры без абсолютного позиционирования. */
+/* Одна ячейка накладывает счётчик на рисунок без отдельного слоя.
+   В ней WebKit также ограничивает высоту обложки рамкой, а не исходной высотой файла. */
 #mermaidGraph.graph-webkit-labels .cew,
-#mermaidGraph.graph-webkit-labels .bgw {
+#mermaidGraph.graph-webkit-labels .bgw,
+#mermaidGraph.graph-webkit-labels .game-card-image-wrap {
   display: inline-grid !important;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   justify-items: center;
@@ -3235,9 +3238,11 @@ body {
   margin: 0 7px 4px 0 !important;
 }
 
+/* У центрированного портрета противоположные поля равны. Проценты в margin-bottom
+   зависели бы от ширины ячейки и сдвигали бы счётчик за нижнюю границу портрета. */
 #mermaidGraph.graph-webkit-labels .cew .cec {
-  margin-right: calc(100% - var(--char-frame-left, 0px) - var(--char-frame-width, 100%) + 4px) !important;
-  margin-bottom: calc(100% - var(--char-frame-top, 0px) - var(--char-frame-height, 100%) + 3px) !important;
+  margin-right: calc(var(--char-frame-left, 0px) + 4px) !important;
+  margin-bottom: calc(var(--char-frame-top, 0px) + 3px) !important;
 }
 
 
