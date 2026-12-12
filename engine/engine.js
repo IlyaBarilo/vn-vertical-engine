@@ -201,6 +201,9 @@ const UI_I18N = {
     zoomIn: "Zoom In",
     zoomReset: "Reset zoom",
     copyCode: "📋 Copy code",
+    graphPdf: "🖨 Save as PDF",
+    graphPdfTitle: "Choose Save as PDF in the print dialog to save the entire graph",
+    graphPdfError: "Could not open the print dialog. Refresh the graph and try again.",
     refresh: "🔄 Refresh",
     copied: "✅ Copied!",
     copyError: "Failed to copy code",
@@ -255,6 +258,9 @@ const UI_I18N = {
     zoomIn: "Увеличить",
     zoomReset: "Сбросить масштаб",
     copyCode: "📋 Копировать код",
+    graphPdf: "🖨 Сохранить в PDF",
+    graphPdfTitle: "В окне печати выберите «Сохранить как PDF», чтобы сохранить весь граф",
+    graphPdfError: "Не удалось открыть окно печати. Обновите граф и повторите попытку.",
     refresh: "🔄 Обновить",
     copied: "✅ Скопировано!",
     copyError: "Не удалось скопировать код",
@@ -402,6 +408,12 @@ function applyUiLanguage() {
 
   var btnCopyMermaid = document.getElementById("btnCopyMermaid");
   if (btnCopyMermaid) btnCopyMermaid.textContent = t("copyCode");
+
+  var printButton = document.getElementById("btnPrintGraph");
+  if (printButton) {
+    printButton.textContent = t("graphPdf");
+    printButton.title = t("graphPdfTitle");
+  }
 
   var btnRefreshGraph = document.getElementById("btnRefreshGraph");
   if (btnRefreshGraph) btnRefreshGraph.textContent = t("refresh");
@@ -1422,6 +1434,8 @@ var gamesGrid = document.getElementById("gamesGrid");
 var gamesStatus = document.getElementById("gamesStatus");
 var graphControls = document.getElementById("graphControls");
 var btnCopyMermaid = document.getElementById("btnCopyMermaid");
+var btnPrintGraph = document.getElementById("btnPrintGraph");
+var graphPrintState = null;
 var btnRefreshGraph = document.getElementById("btnRefreshGraph");
 var mermaidGraph = document.getElementById("mermaidGraph");
 // Safari и WebKit-представления Apple теряют координаты HTML-слоёв внутри SVG foreignObject.
@@ -1445,6 +1459,7 @@ var graphImageLoadProgressState = {
   generation: 0,
   renderSequence: 0,
   phase: "idle",
+  layoutReady: false,
   registrationComplete: false,
   total: 0,
   completed: 0,
@@ -1458,12 +1473,16 @@ function getGraphImageLoadElapsedSeconds() {
   return Math.max(0, (Date.now() - graphImageLoadProgressState.startedAt) / 1000);
 }
 
-// Синхронизирует отдельную полосу графа с фазой Mermaid-render и результатами декодирования изображений.
+// Разрешает печать только по завершении раскладки и загрузки всех зарегистрированных изображений.
 function updateGraphImageLoadProgress() {
   if (!elGraphLoadProgress || !elGraphLoadProgressBar || !elGraphLoadProgressText || !elGraphLoadProgressLabel) return;
 
   var progress = graphImageLoadProgressState;
   var isGraphView = isGraphStatsView(currentStatsView);
+  if (progress.phase === "loading" && progress.registrationComplete && progress.completed >= progress.total) {
+    progress.phase = "complete";
+  }
+  if (btnPrintGraph) btnPrintGraph.disabled = !isGraphView || !progress.layoutReady || progress.phase !== "complete";
   var shouldShow = isGraphView && progress.phase !== "idle";
   elGraphLoadProgress.classList.toggle("hidden", !shouldShow);
   if (!shouldShow) return;
@@ -1485,10 +1504,6 @@ function updateGraphImageLoadProgress() {
     elGraphLoadProgressBar.max = 1;
     elGraphLoadProgressBar.value = 1;
     return;
-  }
-
-  if (progress.registrationComplete && progress.completed >= progress.total) {
-    progress.phase = "complete";
   }
 
   var elapsedLabel = getGraphImageLoadElapsedSeconds().toFixed(1) + " s";
@@ -1514,9 +1529,12 @@ function updateGraphImageLoadProgress() {
 
 // Показывает неопределённый этап подготовки SVG до того, как известен набор безопасных изображений графа.
 function prepareGraphImageLoadProgress(renderSequence) {
+  // При повторной отрисовке прежний SVG и его настройки печати больше не нужны.
+  finishGraphPrint();
   graphImageLoadProgressState.generation++;
   graphImageLoadProgressState.renderSequence = renderSequence;
   graphImageLoadProgressState.phase = "preparing";
+  graphImageLoadProgressState.layoutReady = false;
   graphImageLoadProgressState.registrationComplete = false;
   graphImageLoadProgressState.total = 0;
   graphImageLoadProgressState.completed = 0;
@@ -1646,6 +1664,73 @@ if (btnCopyMermaid) {
   });
 }
 
+// Для печати панорамы достаточно уменьшенной копии в памяти. Без неё браузер
+// встраивает в PDF многомегапиксельный оригинал каждой миниатюры.
+function prepareGraphPrintPanoramas(svg) {
+  var images = svg.querySelectorAll("img.bg360-graph-thumbnail");
+  for (var image of images) {
+    if (!image.complete || !image.naturalWidth || image.naturalWidth <= 512) continue;
+    var preview = document.createElement("canvas");
+    preview.width = 512;
+    preview.height = Math.max(1, Math.round(preview.width * image.naturalHeight / image.naturalWidth));
+    var context = preview.getContext("2d");
+    if (!context) continue;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, 0, 0, preview.width, preview.height);
+    preview.className = image.className + " graph-print-panorama";
+    preview.setAttribute("aria-hidden", "true");
+    image.parentNode.insertBefore(preview, image);
+  }
+}
+
+// После сохранения или отмены освобождаем временные холсты, сохраняя исходные img и положение графа.
+function finishGraphPrint() {
+  if (!graphPrintState) return;
+  document.documentElement.classList.remove("printing-graph");
+  document.title = graphPrintState.title;
+  graphPrintState.style.remove();
+  for (var preview of graphPrintState.svg.querySelectorAll("canvas.graph-print-panorama")) {
+    preview.remove();
+    preview.width = preview.height = 0;
+  }
+  graphPrintState = null;
+}
+
+// Печатаем сам SVG: браузер включает в PDF даже локальные изображения, недоступные для чтения из JavaScript.
+function printGraphPdf() {
+  if (btnPrintGraph.disabled || !isGraphStatsView(currentStatsView)) return;
+  var svg = mermaidGraph.querySelector(":scope > svg");
+  if (!svg) return;
+  var box = svg.viewBox.baseVal;
+  if (!box.width || !box.height) return;
+
+  // Размер листа определяется всем графом, независимо от текущего масштаба и положения окна.
+  var scale = 6000 / Math.max(box.width, box.height);
+  var width = Math.max(1, Math.round(box.width * scale));
+  var height = Math.max(1, Math.round(box.height * scale));
+  finishGraphPrint();
+  var style = document.createElement("style");
+  style.media = "print";
+  style.textContent = "@page { size: " + width + "px " + height + "px; margin: 0; }";
+  graphPrintState = { svg: svg, style: style, title: document.title };
+  try {
+    prepareGraphPrintPanoramas(svg);
+    document.head.appendChild(style);
+    document.documentElement.classList.add("printing-graph");
+    document.title = currentStatsView === "graph-resources" ? "graph-resources" : "graph-full";
+    // Safari может вернуть управление до закрытия диалога, поэтому ждём события afterprint.
+    window.print();
+  } catch (error) {
+    finishGraphPrint();
+    alert(t("graphPdfError"));
+  }
+}
+
+if (btnPrintGraph) {
+  btnPrintGraph.addEventListener("click", printGraphPdf);
+  window.addEventListener("afterprint", finishGraphPrint);
+}
+
 // Обработчик кнопки обновления
 if (btnRefreshGraph) {
   btnRefreshGraph.addEventListener("click", function() {
@@ -1698,6 +1783,7 @@ function setStatsView(view) {
   if (!isGraphView) {
     // При уходе с графа отменяем незавершённые Mermaid-render/restore, чтобы они не меняли скрытый DOM.
     graphRenderSequence++;
+    finishGraphPrint();
     clearGraphThumbnailPreview();
   }
 
@@ -3320,7 +3406,14 @@ function getGraphRasterImgDataAttr(storyPath) {
   return " data-vnv-story-img='" + escapeMermaidLabelText(story) + "'";
 }
 
-// После отрисовки графа всегда подставляет рабочий src: Mermaid может удалить src из HTML-лейбла.
+// У части игр в сценарии осталось расширение JPG, хотя рядом с игрой поставляется только WebP.
+function getGraphGameCoverFallback(path) {
+  var cover = String(path || "").trim();
+  if (!/^assets\/games\/.+\.jpe?g$/i.test(cover) || !resolveRuntimeStoryAssetUrl(cover, "image")) return "";
+  return cover.replace(/\.jpe?g$/i, ".webp");
+}
+
+// Восстанавливает удалённые Mermaid адреса и учитывает каждую миниатюру в прогрессе ровно один раз.
 function hydrateRasterGraphThumbnails(root) {
   var host = root || mermaidGraph;
   if (!host) return;
@@ -3329,18 +3422,27 @@ function hydrateRasterGraphThumbnails(root) {
   if (!thumbs || !thumbs.length) return;
 
   for (var i = 0; i < thumbs.length; i++) {
+    // У каждой картинки свой токен загрузки, в том числе при повторной попытке для обложки.
     (function(img) {
       var story = img.getAttribute("data-vnv-story-img") || "";
       if (!story) return;
       var progressToken = registerGraphImageLoad(img);
-      assignRasterImageToElement(img, story, {
+      var fallback = img.classList.contains("game-thumbnail") ? getGraphGameCoverFallback(story) : "";
+      var handlers = {
+        // Разрешаем печать только после загрузки итогового изображения.
         onLoad: function() {
           settleGraphImageLoad(progressToken, true);
         },
-        onAllFailed: function() {
+        // Пробуем одноимённый WebP только после исчерпания исходных вариантов.
+        onAllFailed: function(failedPath) {
+          if (fallback && failedPath === story) {
+            assignRasterImageToElement(img, fallback, handlers);
+            return;
+          }
           settleGraphImageLoad(progressToken, false);
         }
-      });
+      };
+      assignRasterImageToElement(img, story, handlers);
     })(thumbs[i]);
   }
 }
@@ -10042,6 +10144,7 @@ function showSettingsPanel() {
   if (elStatsPanel && !elStatsPanel.classList.contains("hidden")) {
     // Окно статистики скрывается без setStatsView, поэтому отдельно отменяем отложенный рендер графа.
     graphRenderSequence++;
+    finishGraphPrint();
     elStatsPanel.classList.add("hidden");
     statsPanelReturnFocus = null;
   }
@@ -10112,6 +10215,7 @@ function hideStatsPanel() {
   statsPanelReturnFocus = null;
   // Закрытие панели не меняет currentStatsView, но все отложенные операции графа уже неактуальны.
   graphRenderSequence++;
+  finishGraphPrint();
   clearGraphThumbnailPreview();
   elStatsPanel.classList.add("hidden");
   tryResumeNovelAfterStatsClose("hideStatsPanel");
@@ -14247,7 +14351,8 @@ function buildGamesGraph(story, options) {
 
     var safeGameId = escapeMermaidLabelText(gameId);
     var safeTitle = escapeMermaidLabelText(game.title || gameId);
-    var safeCover = getGraphImageSrc(game.cover || "");
+    // При переключении графов движок уже знает, если исходная обложка не загрузилась.
+    var safeCover = getGraphImageSrc(game.cover || "") || getGraphImageSrc(getGraphGameCoverFallback(game.cover));
     
 
 
@@ -14852,11 +14957,13 @@ function restorePanzoomWhenGraphReady(stateKey, attempt, renderSequence) {
 
       applyPanzoomState(savedPanzoomByView[stateKey]);
 
-      // Контрольный повтор после redraw/layout
+      // Разрешаем печать после контрольной раскладки, чтобы она не сбросила масштаб во время печати.
       setTimeout(function() {
         if (renderSequence !== graphRenderSequence) return;
         if (getPanzoomStateKeyForView(currentStatsView) !== stateKey) return;
         applyPanzoomState(savedPanzoomByView[stateKey]);
+        graphImageLoadProgressState.layoutReady = true;
+        updateGraphImageLoadProgress();
       }, 40);
     });
   });

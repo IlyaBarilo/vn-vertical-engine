@@ -1869,6 +1869,8 @@ body {
 
 .graphControls {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
   padding: 0.5rem var(--modal-padding) var(--modal-padding);
   border-top: var(--ui-border-width) solid rgba(255,255,255,0.12);
@@ -1876,12 +1878,76 @@ body {
 }
 
 
+#btnPrintGraph:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+/* Копии панорам участвуют только в печати, не меняя размеры узлов на экране. */
+#mermaidGraph canvas.graph-print-panorama {
+  display: none !important;
+}
+
+@media print {
+  /* Оставляем на листе только цепочку контейнеров от приложения до SVG. */
+  html.printing-graph :is(
+    body > *:not(#app),
+    #app > *:not(#statsPanel),
+    .statsCard > *:not(.statsViewContainer),
+    .statsViewContainer > *:not(#graphContainer),
+    #graphContainer > *:not(#panzoomWrapper),
+    #panzoomWrapper > *:not(#panzoomContent)
+  ) {
+    display: none !important;
+  }
+
+  /* viewBox вписывает весь граф в выбранный лист независимо от экранного масштаба. */
+  html.printing-graph,
+  html.printing-graph :is(
+    body, #app, #statsPanel, .statsCard, .statsViewContainer, #graphContainer,
+    #panzoomWrapper, #panzoomContent, #mermaidWrapper, #mermaidGraph, #mermaidGraph > svg
+  ) {
+    display: block !important;
+    position: static !important;
+    transform: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    max-height: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    overflow: hidden !important;
+    background: white !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+
+  html.printing-graph #mermaidGraph * {
+    transition: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Увеличение под указателем не должно перекрывать соседние узлы в PDF. */
+  html.printing-graph #mermaidGraph foreignObject * {
+    transform: none !important;
+  }
+
+  html.printing-graph #mermaidGraph canvas.graph-print-panorama {
+    display: block !important;
+  }
+
+  html.printing-graph #mermaidGraph canvas.graph-print-panorama + img {
+    display: none !important;
+  }
+}
+
 /* Адаптация для мобильных */
 @media (max-width: 600px) {
-  .graphControls {
-    flex-wrap: wrap;
-  }
-  
   .graphControls .btn {
     flex: 1 1 auto;
   }

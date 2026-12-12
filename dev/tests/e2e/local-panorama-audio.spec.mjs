@@ -199,6 +199,88 @@ async function readGraphPixel(page, locator, verticalRatio) {
   return Array.from(screenshot.data.subarray(index, index + 4));
 }
 
+// Проверяет обе вкладки подряд, чтобы после печати не оставались настройки предыдущего графа.
+test('PDF обоих графов с локальными миниатюрами и восстановлением масштаба', async function({ page, browserName }) {
+  const story = [
+    '[meta]', 'lang = ru', 'startScene = intro', 'mode = debug', 'autosave = false', 'transition = none',
+    '[bg]', 'flat file=assets/flat.png', 'pano file=assets/360/print-360.css 360 quality=normal',
+    '[char]', 'anna emotion=neutral file=assets/portrait.png name="Анна"',
+    '[game]', 'demo file=assets/games/demo.html cover=assets/games/demo.jpg title="Игра"',
+    '[scene]', 'scene intro', '"Открытие графа"', 'goto first',
+    'scene first', 'bg flat', 'show anna neutral', '"Портрет"', 'goto second',
+    'scene second', 'bg pano', '"Панорама"'
+  ].join('\n');
+  await writeFixture('story.js', `window.STORY_TEXT = ${JSON.stringify(story)};\n`);
+  // Миниатюра крупной панорамы должна попасть в PDF без встраивания оригинала.
+  const pano = new PNG({ width: 1024, height: 512 });
+  pano.data.fill(Buffer.from([40, 100, 220, 255]));
+  const pack = createPanoramaCss('normal', 'data:image/png;base64,' + PNG.sync.write(pano).toString('base64'));
+  await writeFixture('assets/360/print-360.css', pack.replace('width: "1"', 'width: "1024"').replace('height: "1"', 'height: "512"'));
+  // Реальный WebP размером 2×3 лежит рядом с игрой, а в сценарии остался старый путь к JPG.
+  await mkdir(path.join(fixtureRoot, 'assets/games'), { recursive: true });
+  const cover = 'UklGRjoAAABXRUJQVlA4IC4AAADQAQCdASoCAAMAAUAmJaACdLoB+AADsAD+82mX/mwIGaH0wf+mkeNI8aR8poAA';
+  await writeFile(path.join(fixtureRoot, 'assets/games/demo.webp'), Buffer.from(cover, 'base64'));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(fixtureUrl('file'));
+  await expect(page.locator('#textBox')).toHaveText('Открытие графа');
+  const title = await page.title();
+  // Системный диалог не управляется из теста. Проверяем вызов и печатные стили до afterprint.
+  await page.evaluate(function interceptPrint() {
+    window.printCalls = 0;
+    // Оставляет страницу в режиме подготовки к печати.
+    window.print = function countPrint() { window.printCalls++; };
+  });
+  await page.locator('#btnStats').click();
+  const button = page.locator('#btnPrintGraph');
+  await expect(button).toBeHidden();
+  for (const [index, view] of ['Full', 'Resources'].entries()) {
+    await page.locator('#btnShow' + view + 'Graph').click();
+    await expect(page.locator('#graphLoadProgressText')).toHaveText('Graph images loaded');
+    await expect(button).toHaveText(/Сохранить в PDF/);
+    await expect(button).toBeEnabled();
+    await expect(page.locator('#mermaidGraph .game-thumbnail')).toHaveAttribute('src', /demo\.webp$/);
+    await page.locator('#zoomInBtn').click();
+    const zoom = await page.locator('#zoomLevel').textContent();
+    await button.click();
+    await expect(page).toHaveTitle('graph-' + view.toLowerCase());
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('#graphControls')).toBeHidden();
+    await expect(page.locator('#panzoomContent')).toHaveCSS('transform', 'none');
+    await expect(page.locator('#mermaidGraph canvas.graph-print-panorama').first()).toBeVisible();
+    await expect(page.locator('#mermaidGraph img.bg360-graph-thumbnail').first()).toBeHidden();
+    await expect(page.locator('#mermaidGraph .game-thumbnail')).toBeVisible();
+    // Проверяем цвет в центре рамки, поскольку в WebKit слой изображения может сместиться внутри SVG.
+    const frame = page.locator(view === 'Full' ? '#mermaidGraph .scene-bg360-frame' : '#mermaidGraph .bg360w').first();
+    expect(await readGraphPixel(page, frame, 0.5)).toEqual([40, 100, 220, 255]);
+    // Печатная область совпадает с листом, даже когда на экране граф увеличен.
+    const print = await page.evaluate(function readPrintLayout() {
+      const rect = document.querySelector('#mermaidGraph > svg').getBoundingClientRect();
+      return {
+        calls: window.printCalls,
+        size: [Math.round(rect.width), Math.round(rect.height)],
+        rules: document.querySelector('style[media="print"]').textContent
+      };
+    });
+    expect(print.calls).toBe(index + 1);
+    expect(print.size).toEqual([1280, 900]);
+    expect(print.rules).toContain('6000px');
+    // Chromium позволяет дополнительно проверить реальное количество страниц PDF.
+    if (browserName === 'chromium') {
+      const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
+      expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+      expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+    }
+    await page.emulateMedia({ media: 'screen' });
+    // Отмена и успешное сохранение завершаются одинаковым событием.
+    await page.evaluate(function closePrint() { window.dispatchEvent(new Event('afterprint')); });
+    await expect(page).toHaveTitle(title);
+    await expect(page.locator('style[media="print"], .graph-print-panorama')).toHaveCount(0);
+    await expect(page.locator('#mermaidGraph img.bg360-graph-thumbnail').first()).toBeVisible();
+    await expect(page.locator('#zoomLevel')).toHaveText(zoom);
+    await expect(button).toBeVisible();
+  }
+});
+
 for (const protocol of ['file', 'http']) {
   // Снимает пиксели в ячейках Mermaid: naturalWidth может быть верным даже при сдвиге отрисовки WebKit.
   test(`миниатюры сцен нарисованы внутри узлов графа: ${protocol}`, async function({ page, browserName }) {
