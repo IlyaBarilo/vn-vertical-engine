@@ -1884,7 +1884,7 @@ body {
 }
 
 /* Копии панорам участвуют только в печати, не меняя размеры узлов на экране. */
-#mermaidGraph canvas.graph-print-panorama {
+#mermaidGraph img.graph-print-panorama {
   display: none !important;
 }
 
@@ -1937,11 +1937,11 @@ body {
     transform: none !important;
   }
 
-  html.printing-graph #mermaidGraph canvas.graph-print-panorama {
+  html.printing-graph #mermaidGraph img.graph-print-panorama {
     display: block !important;
   }
 
-  html.printing-graph #mermaidGraph canvas.graph-print-panorama + img {
+  html.printing-graph #mermaidGraph img.graph-print-panorama + img {
     display: none !important;
   }
 }
@@ -3284,7 +3284,7 @@ body {
 }
 
 /* В WebKit обычный блок может оставлять миниатюре исходную высоту файла.
-   Ячейка сетки ограничивает рамкой и экранный img, и canvas панорамы при печати. */
+   Ячейка сетки ограничивает рамкой и исходное изображение, и его печатную копию. */
 #mermaidGraph.graph-webkit-labels .scene-bg-frame {
   display: grid !important;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);

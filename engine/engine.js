@@ -1664,40 +1664,50 @@ if (btnCopyMermaid) {
   });
 }
 
-// Для печати панорамы достаточно уменьшенной копии в памяти. Без неё браузер
-// встраивает в PDF многомегапиксельный оригинал каждой миниатюры.
-function prepareGraphPrintPanoramas(svg) {
+// В PDF Safari холст внутри foreignObject может остаться пустым. Печатаем готовые PNG
+// через обычные img, чтобы не встраивать многомегапиксельные оригиналы панорам.
+async function prepareGraphPrintPanoramas(svg) {
   var images = svg.querySelectorAll("img.bg360-graph-thumbnail");
-  for (var image of images) {
-    if (!image.complete || !image.naturalWidth || image.naturalWidth <= 512) continue;
-    var preview = document.createElement("canvas");
-    preview.width = 512;
-    preview.height = Math.max(1, Math.round(preview.width * image.naturalHeight / image.naturalWidth));
-    var context = preview.getContext("2d");
-    if (!context) continue;
-    context.imageSmoothingQuality = "high";
-    context.drawImage(image, 0, 0, preview.width, preview.height);
-    preview.className = image.className + " graph-print-panorama";
-    preview.setAttribute("aria-hidden", "true");
-    image.parentNode.insertBefore(preview, image);
+  if (!images.length) return;
+  var canvas = document.createElement("canvas");
+  var context = canvas.getContext("2d");
+  if (!context) return;
+  var pending = [];
+  try {
+    for (var image of images) {
+      if (!image.complete || !image.naturalWidth) continue;
+      canvas.width = Math.min(512, image.naturalWidth);
+      canvas.height = Math.max(1, Math.round(canvas.width * image.naturalHeight / image.naturalWidth));
+      context.imageSmoothingQuality = "high";
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      var preview = new Image();
+      preview.className = image.className + " graph-print-panorama";
+      preview.setAttribute("aria-hidden", "true");
+      preview.src = canvas.toDataURL("image/png");
+      image.parentNode.insertBefore(preview, image);
+      pending.push(preview.decode());
+    }
+  } finally {
+    canvas.width = canvas.height = 0;
   }
+  // К моменту вызова window.print() все копии должны быть декодированы даже в скрытых узлах.
+  await Promise.all(pending);
 }
 
-// После сохранения или отмены освобождаем временные холсты, сохраняя исходные img и положение графа.
+// После сохранения или отмены убираем печатные копии, сохраняя исходные img и положение графа.
 function finishGraphPrint() {
   if (!graphPrintState) return;
   document.documentElement.classList.remove("printing-graph");
   document.title = graphPrintState.title;
   graphPrintState.style.remove();
-  for (var preview of graphPrintState.svg.querySelectorAll("canvas.graph-print-panorama")) {
+  for (var preview of graphPrintState.svg.querySelectorAll("img.graph-print-panorama")) {
     preview.remove();
-    preview.width = preview.height = 0;
   }
   graphPrintState = null;
 }
 
 // Печатаем сам SVG: браузер включает в PDF даже локальные изображения, недоступные для чтения из JavaScript.
-function printGraphPdf() {
+async function printGraphPdf() {
   if (btnPrintGraph.disabled || !isGraphStatsView(currentStatsView)) return;
   var svg = mermaidGraph.querySelector(":scope > svg");
   if (!svg) return;
@@ -1712,15 +1722,19 @@ function printGraphPdf() {
   var style = document.createElement("style");
   style.media = "print";
   style.textContent = "@page { size: " + width + "px " + height + "px; margin: 0; }";
-  graphPrintState = { svg: svg, style: style, title: document.title };
+  var job = { svg: svg, style: style, title: document.title };
+  graphPrintState = job;
   try {
-    prepareGraphPrintPanoramas(svg);
+    await prepareGraphPrintPanoramas(svg);
+    // Пока декодировались PNG, пользователь мог закрыть граф или начать новую печать.
+    if (graphPrintState !== job) return;
     document.head.appendChild(style);
     document.documentElement.classList.add("printing-graph");
     document.title = currentStatsView === "graph-resources" ? "graph-resources" : "graph-full";
     // Safari может вернуть управление до закрытия диалога, поэтому ждём события afterprint.
     window.print();
   } catch (error) {
+    if (graphPrintState !== job) return;
     finishGraphPrint();
     alert(t("graphPdfError"));
   }

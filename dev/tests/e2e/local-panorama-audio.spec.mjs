@@ -219,8 +219,14 @@ test('PDF обоих графов с локальными миниатюрами
   // Системный диалог не управляется из теста. Проверяем вызов и печатные стили до afterprint.
   await page.evaluate(function interceptPrint() {
     window.printCalls = 0;
-    // Оставляет страницу в режиме подготовки к печати.
-    window.print = function countPrint() { window.printCalls++; };
+    // Safari должен получить готовые изображения уже в момент вызова печати.
+    window.print = function countPrint() {
+      window.printCalls++;
+      window.printPanoramas = [];
+      for (const image of document.querySelectorAll('#mermaidGraph img.graph-print-panorama')) {
+        window.printPanoramas.push([image.complete, image.naturalWidth, image.naturalHeight, image.src.startsWith('data:image/png;base64,')]);
+      }
+    };
   });
   await page.locator('#btnStats').click();
   const button = page.locator('#btnPrintGraph');
@@ -236,11 +242,20 @@ test('PDF обоих графов с локальными миниатюрами
     const zoom = await page.locator('#zoomLevel').textContent();
     await button.click();
     await expect(page).toHaveTitle('graph-' + view.toLowerCase());
+    const copies = page.locator('#mermaidGraph img.graph-print-panorama');
+    const originals = page.locator('#mermaidGraph img.bg360-graph-thumbnail:not(.graph-print-panorama)');
+    const count = view === 'Full' ? 2 : 1;
+    await expect(copies).toHaveCount(count);
+    await expect(originals).toHaveCount(count);
+    await expect(copies.first()).toBeHidden();
+    await expect(originals.first()).toBeVisible();
     await page.emulateMedia({ media: 'print' });
     await expect(page.locator('#graphControls')).toBeHidden();
     await expect(page.locator('#panzoomContent')).toHaveCSS('transform', 'none');
-    await expect(page.locator('#mermaidGraph canvas.graph-print-panorama').first()).toBeVisible();
-    await expect(page.locator('#mermaidGraph img.bg360-graph-thumbnail').first()).toBeHidden();
+    for (let i = 0; i < count; i++) {
+      await expect(copies.nth(i)).toBeVisible();
+      await expect(originals.nth(i)).toBeHidden();
+    }
     await expect(page.locator('#mermaidGraph .game-thumbnail')).toBeVisible();
     await expectGraphMarkers(page, view, 'печать');
     // Печатная область совпадает с листом, даже когда на экране граф увеличен.
@@ -248,11 +263,13 @@ test('PDF обоих графов с локальными миниатюрами
       const rect = document.querySelector('#mermaidGraph > svg').getBoundingClientRect();
       return {
         calls: window.printCalls,
+        panoramas: window.printPanoramas,
         size: [Math.round(rect.width), Math.round(rect.height)],
         rules: document.querySelector('style[media="print"]').textContent
       };
     });
     expect(print.calls).toBe(index + 1);
+    expect(print.panoramas).toEqual(Array(count).fill([true, 512, 256, true]));
     expect(print.size).toEqual([1280, 900]);
     expect(print.rules).toContain('6000px');
     // Chromium позволяет дополнительно проверить реальное количество страниц PDF.
@@ -270,6 +287,32 @@ test('PDF обоих графов с локальными миниатюрами
     await expect(page.locator('#zoomLevel')).toHaveText(zoom);
     await expect(button).toBeVisible();
   }
+});
+
+// Уход со вкладки во время декодирования не должен открывать печать поверх текстовой статистики.
+test('отмена подготовки PDF при закрытии графа', async function({ page }) {
+  await writeGraphPdfFixture(fixtureRoot);
+  await page.goto(fixtureUrl('file'));
+  await expect(page.locator('#textBox')).toHaveText('Открытие графа');
+  await page.locator('#btnStats').click();
+  await page.locator('#btnShowResourcesGraph').click();
+  await expect(page.locator('#btnPrintGraph')).toBeEnabled();
+  const title = await page.title();
+  // Выполняем оба клика в одной задаче, до завершения декодирования.
+  const calls = await page.evaluate(async function cancelPrint() {
+    let printed = 0;
+    // Учитываем даже запоздавший вызов системного диалога.
+    window.print = function countPrint() { printed++; };
+    document.getElementById('btnPrintGraph').click();
+    const copy = document.querySelector('#mermaidGraph img.graph-print-panorama');
+    document.getElementById('btnShowText').click();
+    await copy.decode();
+    await new Promise(requestAnimationFrame);
+    return printed;
+  });
+  expect(calls).toBe(0);
+  await expect(page).toHaveTitle(title);
+  await expect(page.locator('style[media="print"], .graph-print-panorama, html.printing-graph')).toHaveCount(0);
 });
 
 for (const protocol of ['file', 'http']) {

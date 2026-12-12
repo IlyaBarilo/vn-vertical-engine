@@ -16,7 +16,7 @@ function matches(index, color) {
 }
 
 // Находим отдельные одноцветные области, не привязываясь к формату бумаги и полям Safari.
-function findFrames(color) {
+function findFrames(color, minSide) {
   const mask = new Uint8Array(width * height);
   for (let i = 0; i < mask.length; i++) {
     if (matches(i, color)) mask[i] = 1;
@@ -42,7 +42,9 @@ function findFrames(color) {
       }
     }
     // Отсекаем мелкие фрагменты значков и текста, не похожие на заливку миниатюры.
-    if (right - left >= 18 && bottom - top >= 18 && queue.length > (right - left) * (bottom - top) / 2) {
+    const w = right - left + 1;
+    const h = bottom - top + 1;
+    if (w >= minSide && h >= minSide && queue.length > w * h / 2) {
       frames.push({ left, right, top, bottom });
     }
   }
@@ -50,13 +52,25 @@ function findFrames(color) {
 }
 
 const backgrounds = view === 'full' ? 2 : 1;
-const resources = [];
+const groups = [];
+let minSide = 8;
 for (const [label, color, count] of [
   ['Фон', flatColor, backgrounds], ['Панорама', panoramaColor, backgrounds],
   ['Портрет', portraitColor, 1], ['Обложка', coverColor, 1]
 ]) {
-  const frames = findFrames(color);
+  const frames = findFrames(color, minSide);
   console.log(view, label, frames);
+  groups.push({ label, color, count, frames });
+  // На листе Safari фон бывает шириной 34 px, а высота панорамы и ширина обложки — около 17 px.
+  // Берём треть ширины фона с запасом на сглаживание, минимум 8 px для различимой метки.
+  if (color === flatColor && frames.length) {
+    minSide = Math.max(8, Math.floor((frames[0].right - frames[0].left + 1) / 3));
+  }
+}
+
+// Сначала выводим координаты всех групп, даже если на странице отсутствует одна из них.
+const resources = [];
+for (const { label, color, count, frames } of groups) {
   assert.equal(frames.length, count, label + ' — число миниатюр в PDF');
   // В контрольной новелле узлы ресурсов слева, а вторая копия фона принадлежит сцене справа.
   const resource = frames.length === 2 && frames[1].left < frames[0].left ? frames[1] : frames[0];

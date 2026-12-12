@@ -56,7 +56,7 @@ export async function writeGraphPdfFixture(fixtureRoot) {
   await writeFile(path.join(fixtureRoot, 'story.js'), `window.STORY_TEXT = ${JSON.stringify(story)};\r\n`);
   await writeFile(path.join(fixtureRoot, 'assets/print-flat.png'), createGraphMarkerPng(320, 512, flatColor));
   await writeFile(path.join(fixtureRoot, 'assets/print-portrait.png'), createGraphMarkerPng(256, 384, portraitColor));
-  // Крупная панорама проверяет и исходный img на экране, и уменьшенный canvas для печати.
+  // Крупная панорама проверяет и исходный img на экране, и уменьшенную PNG-копию для печати.
   const pano = createGraphMarkerPng(1024, 512, panoramaColor);
   const pack = createPanoramaCss('normal', 'data:image/png;base64,' + pano.toString('base64'), 1024, 512);
   await writeFile(path.join(fixtureRoot, 'assets/360/print-360.css'), pack.replace(/\n/g, '\r\n'));
