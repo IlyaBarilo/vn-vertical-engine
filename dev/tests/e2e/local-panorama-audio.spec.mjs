@@ -234,7 +234,7 @@ test('PDF обоих графов с локальными миниатюрами
   for (const [index, view] of ['Full', 'Resources'].entries()) {
     await page.locator('#btnShow' + view + 'Graph').click();
     await expect(page.locator('#graphLoadProgressText')).toHaveText('Graph images loaded');
-    await expect(button).toHaveText(/Сохранить в PDF/);
+    await expect(button).toHaveText('🖨 Напечатать/сохранить в PDF');
     await expect(button).toBeEnabled();
     await expect(page.locator('#mermaidGraph .game-thumbnail')).toHaveAttribute('src', /demo\.webp$/);
     await expectGraphMarkers(page, view, 'экран');
